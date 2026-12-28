@@ -2192,7 +2192,9 @@ function currentTocIndex(index) {
 function onRelocate(loc) {
   if (!current) return;
   const { book, cumulative } = current;
-  const progress = Math.min(1, (cumulative[loc.index] + loc.fraction * book.spine[loc.index].size) / book.totalSize);
+  const progress = loc.atEnd
+    ? 1
+    : Math.min(1, (cumulative[loc.index] + loc.fraction * book.spine[loc.index].size) / book.totalSize);
   const pct = Math.round(progress * 100);
   $('progress').value = String(Math.round(progress * 1000));
   $('progress-text').textContent = `${pct}%`;
