@@ -23,6 +23,7 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5zM4 20.5A2.5 2.5 0 006.5 23H20v-5"/></symbol>
     <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8 8a5 5 0 00-1 9.9h10M17.8 17.6A4 4 0 0016 10h-1.3a7 7 0 00-6.3-4.9"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   </svg>
 
@@ -62,6 +63,7 @@
         <div id="book-title" class="t-book"></div>
         <div id="chapter-title" class="t-chapter"></div>
       </div>
+      <button id="btn-bookmark" class="icon-btn wide-only" aria-label="Bookmark this page" title="Bookmark this page (B)" aria-pressed="false"><svg class="icon"><use href="#i-bookmark"/></svg></button>
       <button id="btn-settings" class="icon-btn" aria-label="Reading settings" title="Settings" aria-expanded="false" aria-controls="settings-panel"><svg class="icon"><use href="#i-type"/></svg></button>
     </header>
 
@@ -77,6 +79,7 @@
       <button id="foot-prev" class="icon-btn foot-nav" aria-label="Previous page"><svg class="icon"><use href="#i-back"/></svg></button>
       <span id="page-info" class="foot-text"></span>
       <input id="progress" type="range" min="0" max="1000" value="0" aria-label="Book progress">
+      <span id="chapter-left" class="foot-text wide-only"></span>
       <span id="progress-text" class="foot-text foot-pct">0%</span>
       <button id="foot-next" class="icon-btn foot-nav" aria-label="Next page"><svg class="icon"><use href="#i-next"/></svg></button>
     </footer>
@@ -86,7 +89,12 @@
         <h2>Contents</h2>
         <button class="icon-btn" data-close aria-label="Close contents"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
+      <div class="segmented toc-tabs wide-only" role="group" aria-label="Show">
+        <button data-toc-tab="chapters" aria-pressed="true">Chapters</button>
+        <button data-toc-tab="bookmarks" aria-pressed="false">Bookmarks</button>
+      </div>
       <nav id="toc-list" class="toc"></nav>
+      <div id="bookmark-list" class="toc" hidden></div>
     </aside>
 
     <aside id="settings-panel" class="popover" aria-label="Reading settings" hidden>

@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = {
 const THEME_COLORS = { light: '#ffffff', sepia: '#f6efe1', grey: '#3a3b3f', dark: '#16171a' };
 
 let settings = loadSettings();
-let current = null; // { id, meta, book, reader, cumulative, tocFlat }
+let current = null; // { id, meta, book, reader, cumulative, tocFlat, bookmarks }
 let coverUrls = [];
 let saveTimer = null;
 let warnedNotPersistent = false;
@@ -270,6 +270,20 @@ function flattenToc(items, book, depth = 0, out = []) {
   return out;
 }
 
+// Where chapters start in each spine item, for "pages left in chapter". Entries
+// nested below the first one in the same file are sections of that chapter.
+function chapterStarts(tocFlat, book) {
+  const starts = book.spine.map(() => []);
+  const depths = [];
+  for (const { spineIndex, fragment, depth } of tocFlat) {
+    if (spineIndex < 0) continue;
+    if (depths[spineIndex] == null) depths[spineIndex] = depth;
+    if (depth <= depths[spineIndex]) starts[spineIndex].push(fragment || '');
+  }
+  // No usable table of contents: treat every file as a chapter.
+  return starts.some((s) => s.length) ? starts : book.spine.map(() => ['']);
+}
+
 function renderToc() {
   const { book } = current;
   const list = $('toc-list');
@@ -307,15 +321,117 @@ function currentTocIndex(index) {
   return best;
 }
 
+// ---------- Bookmarks ----------
+
+function visibleBookmarks() {
+  return current.bookmarks.filter((b) => current.reader.showsBookmark(b));
+}
+
+function syncBookmarkButton() {
+  const on = visibleBookmarks().length > 0;
+  const btn = $('btn-bookmark');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.title = on ? 'Remove bookmark (B)' : 'Bookmark this page (B)';
+}
+
+function setBookmarks(bookmarks) {
+  current.bookmarks = bookmarks.sort((a, b) => a.index - b.index || a.fraction - b.fraction);
+  db.updateBook(current.id, { bookmarks: current.bookmarks }).catch(showError);
+  syncBookmarkButton();
+  renderBookmarks();
+}
+
+function toggleBookmark() {
+  if (!current || !current.reader) return;
+  const here = visibleBookmarks();
+  if (here.length) {
+    setBookmarks(current.bookmarks.filter((b) => !here.includes(b)));
+    return;
+  }
+  const mark = current.reader.captureBookmark();
+  if (mark) setBookmarks([...current.bookmarks, { ...mark, label: $('chapter-title').textContent, addedAt: Date.now() }]);
+}
+
+function renderBookmarks() {
+  const { book, cumulative, bookmarks } = current;
+  const list = $('bookmark-list');
+  list.replaceChildren();
+  if (!bookmarks.length) {
+    const empty = document.createElement('p');
+    empty.className = 'bm-empty';
+    empty.textContent = 'No bookmarks yet. Use the bookmark button at the top of the page to save your place.';
+    list.appendChild(empty);
+    return;
+  }
+  const ul = document.createElement('ul');
+  for (const mark of bookmarks) {
+    const li = document.createElement('li');
+    li.className = 'bm-item';
+    const pct = Math.round(((cumulative[mark.index] + mark.fraction * book.spine[mark.index].size) / book.totalSize) * 100);
+
+    const go = document.createElement('button');
+    go.className = 'bm-go';
+    const label = document.createElement('span');
+    label.className = 'bm-label';
+    label.textContent = mark.label || 'Bookmark';
+    const text = document.createElement('span');
+    text.className = 'bm-text';
+    text.textContent = mark.text;
+    const where = document.createElement('span');
+    where.className = 'bm-text';
+    where.textContent = `${pct}%`;
+    go.append(label, text, where);
+    go.addEventListener('click', () => {
+      closePanels();
+      current.reader.display(mark).catch(showError);
+    });
+
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.title = 'Remove bookmark';
+    del.setAttribute('aria-label', `Remove bookmark: ${mark.label || mark.text || `${pct}%`}`);
+    del.innerHTML = '<svg class="icon"><use href="#i-trash"/></svg>';
+    del.addEventListener('click', () => {
+      setBookmarks(current.bookmarks.filter((b) => b !== mark));
+      ($('bookmark-list').querySelector('button') || document.querySelector('[data-toc-tab="bookmarks"]')).focus();
+    });
+    li.append(go, del);
+    ul.appendChild(li);
+  }
+  list.appendChild(ul);
+}
+
+function showTocTab(name) {
+  for (const btn of document.querySelectorAll('[data-toc-tab]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tocTab === name));
+  }
+  $('toc-list').hidden = name !== 'chapters';
+  $('bookmark-list').hidden = name !== 'bookmarks';
+}
+
+// ---------- Position ----------
+
+function setProgress(progress) {
+  $('progress').style.setProperty('--progress', String(progress));
+  $('progress-text').textContent = `${Math.round(progress * 100)}%`;
+}
+
+function pagesLeftText(left) {
+  if (left == null) return '';
+  if (left === 0) return 'Last page of chapter';
+  return `${left} ${left === 1 ? 'page' : 'pages'} left in chapter`;
+}
+
 function onRelocate(loc) {
   if (!current) return;
   const { book, cumulative } = current;
   const progress = loc.atEnd
     ? 1
     : Math.min(1, (cumulative[loc.index] + loc.fraction * book.spine[loc.index].size) / book.totalSize);
-  const pct = Math.round(progress * 100);
   $('progress').value = String(Math.round(progress * 1000));
-  $('progress-text').textContent = `${pct}%`;
+  setProgress(progress);
+  $('chapter-left').textContent = pagesLeftText(loc.pagesLeft);
+  syncBookmarkButton();
 
   const tocIndex = currentTocIndex(loc.index);
   $('chapter-title').textContent = tocIndex >= 0 ? current.tocFlat[tocIndex].label : '';
@@ -329,12 +445,12 @@ function onRelocate(loc) {
     info.title = '';
   } else if (loc.bookPages) {
     info.textContent = compactFooter() ? `${loc.bookPage} / ${loc.bookPages}` : `Page ${loc.bookPage} of ${loc.bookPages}`;
-    info.title = `Page ${loc.page + 1} of ${loc.pages} in this section`;
+    info.title = `Page ${loc.page} of ${loc.pages} in this section`;
   } else {
     // Whole-book numbers appear once every chapter has been laid out.
     info.textContent = compactFooter()
-      ? `p. ${loc.page + 1}/${loc.pages}…`
-      : `Page ${loc.page + 1} of ${loc.pages} · counting…`;
+      ? `p. ${loc.page}/${loc.pages}…`
+      : `Page ${loc.page} of ${loc.pages} · counting…`;
     info.title = 'Counting pages in the whole book';
   }
   $('btn-prev').disabled = $('foot-prev').disabled = !!loc.atStart;
@@ -363,6 +479,9 @@ async function openBook(id) {
   $('viewer-loading').hidden = false;
   $('book-title').textContent = '';
   $('chapter-title').textContent = '';
+  $('page-info').textContent = '';
+  $('chapter-left').textContent = '';
+  $('btn-bookmark').setAttribute('aria-pressed', 'false');
   try {
     const meta = await db.getBook(id);
     const blob = meta && await db.getFile(id);
@@ -371,12 +490,15 @@ async function openBook(id) {
 
     const cumulative = [];
     book.spine.reduce((sum, s, i) => { cumulative[i] = sum; return sum + s.size; }, 0);
-    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book) };
+    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book), bookmarks: meta.bookmarks || [] };
     document.title = `${meta.title} — Folio`;
     $('book-title').textContent = meta.title;
     renderToc();
+    renderBookmarks();
 
-    current.reader = new Reader($('viewer'), book, { settings, onRelocate, onError: showError });
+    current.reader = new Reader($('viewer'), book, {
+      settings, chapterStarts: chapterStarts(current.tocFlat, book), onRelocate, onError: showError,
+    });
     current.reader.setKeyHandler(onKey);
     const start = meta.location || { index: Math.max(0, book.spine.findIndex((s) => s.linear)) };
     await current.reader.display(start);
@@ -427,6 +549,7 @@ function openPanel(name) {
   $('scrim').hidden = false;
   $(name === 'toc' ? 'btn-toc' : 'btn-settings').setAttribute('aria-expanded', 'true');
   if (name === 'toc') {
+    showTocTab('chapters');
     const active = panel.querySelector('button.active');
     if (active) active.scrollIntoView({ block: 'center' });
     (active || panel.querySelector('button:not([data-close])'))?.focus();
@@ -483,6 +606,9 @@ function onKey(e) {
     case 't':
     case 'T':
       openPanel('toc'); break;
+    case 'b':
+    case 'B':
+      toggleBookmark(); break;
     default:
   }
 }
@@ -595,15 +721,17 @@ function init() {
   $('btn-library').addEventListener('click', () => { location.hash = ''; });
   $('btn-toc').addEventListener('click', () => openPanel('toc'));
   $('btn-settings').addEventListener('click', () => openPanel('settings'));
+  $('btn-bookmark').addEventListener('click', toggleBookmark);
+  for (const btn of document.querySelectorAll('[data-toc-tab]')) {
+    btn.addEventListener('click', () => showTocTab(btn.dataset.tocTab));
+  }
   $('scrim').addEventListener('click', closePanels);
   for (const btn of document.querySelectorAll('[data-close]')) btn.addEventListener('click', closePanels);
   $('btn-prev').addEventListener('click', () => current && current.reader.prev());
   $('btn-next').addEventListener('click', () => current && current.reader.next());
   $('foot-prev').addEventListener('click', () => current && current.reader.prev());
   $('foot-next').addEventListener('click', () => current && current.reader.next());
-  $('progress').addEventListener('input', (e) => {
-    $('progress-text').textContent = `${Math.round(Number(e.target.value) / 10)}%`;
-  });
+  $('progress').addEventListener('input', (e) => setProgress(Number(e.target.value) / 1000));
   $('progress').addEventListener('change', (e) => seek(Number(e.target.value) / 1000));
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', route);

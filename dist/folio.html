@@ -15,6 +15,8 @@
   --fg: #1d1d1f;
   --muted: #6b6b70;
   --border: #dedcd7;
+  --canvas: #f1f0ee;
+  --track: #d3d1cb;
   --accent: #0b57d0;
   --accent-fg: #ffffff;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
@@ -30,6 +32,8 @@
   --fg: #4b3b2a;
   --muted: #8a7558;
   --border: #d9c9a9;
+  --canvas: #ebe0ca;
+  --track: #d2c09c;
   --accent: #8a4b14;
   --accent-fg: #fff8ee;
 }
@@ -41,6 +45,8 @@
   --fg: #ecebe7;
   --muted: #b3b1ab;
   --border: #55575c;
+  --canvas: #2f3033;
+  --track: #505257;
   --accent: #a8c7fa;
   --accent-fg: #10213d;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
@@ -54,6 +60,8 @@
   --fg: #e3e1dc;
   --muted: #9a9892;
   --border: #33363c;
+  --canvas: #0e0f11;
+  --track: #2a2d32;
   --accent: #8ab4f8;
   --accent-fg: #0d1b33;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.4);
@@ -264,7 +272,33 @@ button { cursor: pointer; }
    there from selecting the page frame itself (it showed as a blue overlay). */
 .reader-body { -webkit-user-select: none; user-select: none; }
 .viewer { position: relative; flex: 1; min-width: 0; overflow: hidden; display: flex; justify-content: center; cursor: pointer; }
-.reader-frame { cursor: auto; display: block; flex: none; border: 0; width: 100%; height: 100%; background: var(--bg); }
+/* color-scheme matches the book page's, or browsers paint the frame opaque and
+   hide the sheets behind it. */
+.reader-frame { position: relative; color-scheme: light; cursor: auto; display: block; flex: none; border: 0; width: 100%; height: 100%; background: transparent; }
+
+/* The page cards, drawn behind the book frame. */
+.sheets {
+  position: absolute;
+  inset: 0;
+  margin: 0 auto;
+  display: flex;
+  gap: var(--sheet-gap);
+  padding: var(--sheet-inset) calc(var(--sheet-gap) / 2);
+  pointer-events: none;
+}
+.sheet {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: var(--sheet-inset);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, .1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
 
 .side-btn {
   flex: none;
@@ -274,12 +308,13 @@ button { cursor: pointer; }
   color: var(--muted);
   display: grid;
   place-items: center;
-  opacity: .55;
-  transition: opacity .15s, background .15s;
+  opacity: .6;
+  transition: opacity .15s;
 }
-.side-btn:hover { opacity: 1; background: var(--surface); }
-.side-btn .icon { width: 26px; height: 26px; }
-@media (max-width: 700px) { .side-btn { display: none; } }
+.side-btn:hover { opacity: 1; }
+.side-btn:disabled { opacity: .25; cursor: default; }
+.side-btn .icon { width: 28px; height: 28px; stroke-width: 1.714; /* 2px at this size */ }
+@media (max-width: 699px) { .side-btn { display: none; } }
 
 .reader-foot {
   display: flex;
@@ -312,6 +347,62 @@ button { cursor: pointer; }
   .pill { padding: 4px 8px; }
   .pill .pill-text { display: none; }
 }
+
+/* Desktop reader: bars and page cards on a canvas. */
+@media (min-width: 700px) {
+  #reader-view { background: var(--canvas); }
+
+  .reader-bar { height: calc(56px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); padding-bottom: 0; flex: none; }
+  .reader-bar .icon-btn { border-radius: 8px; }
+  .reader-bar .icon { stroke-width: 2.4; /* 2px at 20px */ }
+  .t-book { font-size: 15px; line-height: 20px; }
+  .t-chapter { line-height: 16px; }
+  .popover { top: 60px; }
+
+  /* The whole area beside the page turns it, with the arrow in its middle. */
+  .reader-body { position: relative; }
+  .viewer { margin: 0 48px; }
+  .side-btn { position: absolute; z-index: 1; top: 0; bottom: 0; width: max(48px, calc((100% - var(--spread-width, 100%)) / 2)); }
+  #btn-prev { left: 0; }
+  #btn-next { right: 0; }
+
+  .reader-foot { height: calc(52px + env(safe-area-inset-bottom)); gap: 16px; padding: 0 20px env(safe-area-inset-bottom); flex: none; }
+  .foot-text { line-height: 16px; }
+  #page-info { min-width: 84px; }
+  #chapter-left { text-align: right; }
+  #chapter-left:empty { display: none; }
+  .foot-pct { min-width: 28px; }
+
+  #progress {
+    --done: calc(8px + var(--progress, 0) * (100% - 16px));
+    -webkit-appearance: none;
+    appearance: none;
+    height: 20px;
+    margin: 0;
+    background: linear-gradient(to right, var(--accent) var(--done), var(--track) var(--done)) center / 100% 4px no-repeat;
+    border-radius: 2px;
+    cursor: pointer;
+  }
+  #progress::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  }
+  #progress::-moz-range-track { background: none; }
+  #progress::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  }
+}
+#btn-bookmark[aria-pressed="true"] { color: var(--accent); }
+#btn-bookmark[aria-pressed="true"] .icon { fill: currentColor; }
 
 /* Touch devices: no drag-and-drop, no hover. */
 .touch-only { display: none; }
@@ -390,6 +481,16 @@ button { cursor: pointer; }
 .toc button:hover { background: var(--surface); }
 .toc button.active { background: var(--surface-2); font-weight: 600; color: var(--accent); }
 .toc button:disabled { opacity: .5; cursor: default; }
+
+.toc-tabs { margin: 0 18px 8px; }
+.toc-tabs button { flex: 1; }
+.bm-empty { margin: 12px 10px; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.bm-item { display: flex; align-items: center; gap: 4px; }
+.toc .bm-go { flex: 1; min-width: 0; }
+.toc .bm-item .icon-btn { display: inline-grid; flex: none; width: 40px; padding: 0; color: var(--muted); }
+.bm-item .icon { width: 16px; height: 16px; }
+.bm-label { display: block; font-weight: 600; }
+.bm-text { display: -webkit-box; margin-top: 2px; overflow: hidden; font-size: 12px; color: var(--muted); -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; }
 .field .label { font-size: 13px; color: var(--muted); }
@@ -471,6 +572,7 @@ button { cursor: pointer; }
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5zM4 20.5A2.5 2.5 0 006.5 23H20v-5"/></symbol>
     <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8 8a5 5 0 00-1 9.9h10M17.8 17.6A4 4 0 0016 10h-1.3a7 7 0 00-6.3-4.9"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   </svg>
 
@@ -510,6 +612,7 @@ button { cursor: pointer; }
         <div id="book-title" class="t-book"></div>
         <div id="chapter-title" class="t-chapter"></div>
       </div>
+      <button id="btn-bookmark" class="icon-btn wide-only" aria-label="Bookmark this page" title="Bookmark this page (B)" aria-pressed="false"><svg class="icon"><use href="#i-bookmark"/></svg></button>
       <button id="btn-settings" class="icon-btn" aria-label="Reading settings" title="Settings" aria-expanded="false" aria-controls="settings-panel"><svg class="icon"><use href="#i-type"/></svg></button>
     </header>
 
@@ -525,6 +628,7 @@ button { cursor: pointer; }
       <button id="foot-prev" class="icon-btn foot-nav" aria-label="Previous page"><svg class="icon"><use href="#i-back"/></svg></button>
       <span id="page-info" class="foot-text"></span>
       <input id="progress" type="range" min="0" max="1000" value="0" aria-label="Book progress">
+      <span id="chapter-left" class="foot-text wide-only"></span>
       <span id="progress-text" class="foot-text foot-pct">0%</span>
       <button id="foot-next" class="icon-btn foot-nav" aria-label="Next page"><svg class="icon"><use href="#i-next"/></svg></button>
     </footer>
@@ -534,7 +638,12 @@ button { cursor: pointer; }
         <h2>Contents</h2>
         <button class="icon-btn" data-close aria-label="Close contents"><svg class="icon"><use href="#i-close"/></svg></button>
       </div>
+      <div class="segmented toc-tabs wide-only" role="group" aria-label="Show">
+        <button data-toc-tab="chapters" aria-pressed="true">Chapters</button>
+        <button data-toc-tab="bookmarks" aria-pressed="false">Bookmarks</button>
+      </div>
       <nav id="toc-list" class="toc"></nav>
+      <div id="bookmark-list" class="toc" hidden></div>
     </aside>
 
     <aside id="settings-panel" class="popover" aria-label="Reading settings" hidden>
@@ -1328,6 +1437,25 @@ function fitWideTables(doc) {
   }
 }
 
+// Page cards (wide windows): each page is a sheet on a darker canvas.
+const SHEET_GAP = 28; // space between two sheets
+const SHEET_RATIO = 536 / 736; // width / height
+
+// Text nodes in reading order. Bookmarks point at a character offset into this
+// sequence, which stays the same whatever the text size or window size is.
+function* textNodes(doc) {
+  if (!doc || !doc.body) return;
+  const walker = doc.createTreeWalker(doc.body, 4 /* SHOW_TEXT */);
+  while (walker.nextNode()) yield walker.currentNode;
+}
+
+function charRect(node, i) {
+  const range = node.ownerDocument.createRange();
+  range.setStart(node, i);
+  range.setEnd(node, i + 1);
+  return range.getClientRects()[0] || null; // null for collapsed whitespace
+}
+
 function resolveTheme(name) {
   if (name === 'auto') {
     return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -1336,22 +1464,32 @@ function resolveTheme(name) {
 }
 
 class Reader {
-  constructor(container, book, { settings, onRelocate, onError }) {
+  constructor(container, book, { settings, chapterStarts, onRelocate, onError }) {
     this.container = container;
     this.book = book;
     this.settings = settings;
+    // Per spine item: the fragments at which a chapter starts ('' = top of file).
+    this.chapterStarts = chapterStarts || book.spine.map(() => ['']);
     this.onRelocate = onRelocate || (() => {});
     this.onError = onError || ((e) => console.error(e));
     this.index = -1;
     this.page = 0;
-    this.pages = 1;
+    this.pages = 1; // screens in this chapter (a two-page spread is one screen)
+    this.columns = 1; // single pages in this chapter
     this.fraction = 0;
     this._loadToken = 0;
     this._wheelLock = 0;
-    this.pageCounts = null; // pages per spine item for the current layout
+    this.pageCounts = null; // single pages per spine item for the current layout
+    this.chapterMarks = null; // where chapters start within each spine item
     this._countKey = null;
     this._countToken = 0;
     this._counter = null;
+
+    // Sheets drawn behind the (transparent) book frame.
+    this._sheets = document.createElement('div');
+    this._sheets.className = 'sheets';
+    this._sheets.setAttribute('aria-hidden', 'true');
+    container.appendChild(this._sheets);
 
     this.iframe = document.createElement('iframe');
     this.iframe.className = 'reader-frame';
@@ -1395,9 +1533,9 @@ class Reader {
     return this.iframe.contentWindow;
   }
 
-  // location: { index, fraction } or { path, fragment }
+  // location: { index, fraction, offset } or { path, fragment }
   async display(location = {}) {
-    let { index, fraction = 0, fragment = '' } = location;
+    let { index, fraction = 0, fragment = '', offset = null } = location;
     if (location.path != null) {
       index = this.book.spineIndexOf(location.path);
       if (index < 0) return;
@@ -1405,10 +1543,10 @@ class Reader {
     index = Math.min(Math.max(index || 0, 0), this.book.spine.length - 1);
 
     if (index === this.index && this.doc && this.doc.body) {
-      this._goTo({ fraction, fragment, atEnd: location.atEnd });
+      this._goTo({ fraction, fragment, offset, atEnd: location.atEnd });
       return;
     }
-    await this._load(index, { fraction, fragment, atEnd: location.atEnd });
+    await this._load(index, { fraction, fragment, offset, atEnd: location.atEnd });
   }
 
   async _load(index, position) {
@@ -1483,7 +1621,10 @@ class Reader {
     const lines = [];
 
     lines.push(`html { font-size: ${s.fontSize}% !important; -webkit-text-size-adjust: none; text-size-adjust: none; }`);
-    lines.push(`html, body { background: ${theme.bg} !important; color: ${theme.fg} !important; }`);
+    lines.push(`html, body { background: ${this._cards ? 'transparent' : theme.bg} !important; color: ${theme.fg} !important; }`);
+    // Browsers only let a frame be see-through if its colour scheme matches the
+    // frame element's (see .reader-frame).
+    lines.push('html { color-scheme: light !important; }');
     lines.push(`a, a * { color: ${theme.link} !important; }`);
     if (theme.force) {
       lines.push('body *:not(a) { color: inherit !important; background-color: transparent !important; }');
@@ -1532,7 +1673,20 @@ class Reader {
     const scale = { narrow: 0.6, normal: 1, wide: 1.6 }[this.settings.margins] || 1;
     const wide = this.settings.pageWidth === 'wide';
 
-    if (this.paginated) {
+    // Card pages need room around them; phones keep the full-bleed page.
+    this._cards = this.paginated && H >= 500 && matchMedia('(min-width: 700px)').matches;
+    const inset = H >= 640 ? 28 : 14; // canvas above and below a sheet
+
+    if (this._cards) {
+      // Each page takes one slot: the sheet plus half a gap on either side.
+      this._cols = this.settings.spread !== 'single' && available >= 1000 ? 2 : 1;
+      const slot = wide
+        ? available / this._cols
+        : Math.min(available / this._cols, Math.max(320, (H - 2 * inset) * SHEET_RATIO + SHEET_GAP), 760);
+      this._width = Math.floor(slot * this._cols);
+      const pad = Math.min(72, Math.max(28, (slot - SHEET_GAP) * 0.097));
+      this._margin = Math.round(SHEET_GAP / 2 + pad * scale);
+    } else if (this.paginated) {
       this._cols = this.settings.spread !== 'single' && available >= 1000 ? 2 : 1;
       // Normal: each page keeps a book-like 3:4 shape (capped for line length)
       // and the spread is centred. Wide: pages share all available width.
@@ -1547,9 +1701,27 @@ class Reader {
       this._margin = Math.round((available < 600 ? 20 : Math.min(72, Math.max(32, available * 0.05))) * scale);
     }
     this._height = H;
-    this._vpad = H < 500 ? 20 : 40;
+    this._vpad = this._cards ? (inset === 28 ? 84 : 52) : (H < 500 ? 20 : 40);
+    this._layoutSheets(inset);
+    // Lets the page-turn buttons fill the space beside the page.
+    this.container.parentElement.style.setProperty('--spread-width', `${this._width}px`);
     this.iframe.style.width = `${this._width}px`;
     this.iframe.style.height = `${H}px`;
+  }
+
+  _layoutSheets(inset) {
+    this._sheets.hidden = !this._cards;
+    if (!this._cards) return;
+    this._sheets.style.width = `${this._width}px`;
+    this._sheets.style.setProperty('--sheet-inset', `${inset}px`);
+    this._sheets.style.setProperty('--sheet-gap', `${SHEET_GAP}px`);
+    if (this._sheets.children.length !== this._cols) {
+      this._sheets.replaceChildren(...Array.from({ length: this._cols }, () => {
+        const sheet = document.createElement('div');
+        sheet.className = 'sheet';
+        return sheet;
+      }));
+    }
   }
 
   _layout() {
@@ -1564,9 +1736,11 @@ class Reader {
       if (key !== this._countKey) {
         this._countKey = key;
         this.pageCounts = new Array(this.book.spine.length).fill(null);
+        this.chapterMarks = new Array(this.book.spine.length).fill(null);
         this._countAllPages();
       }
-      this.pageCounts[this.index] = this.pages;
+      this.pageCounts[this.index] = this.columns;
+      this.chapterMarks[this.index] = this._findChapterMarks(this.doc, this.index);
     }
   }
 
@@ -1594,7 +1768,6 @@ class Reader {
     }
     const frame = this._counter;
     const W = this._width;
-    const M = this._margin;
     const css = this._css();
     frame.style.width = `${W}px`;
     frame.style.height = `${this._height}px`;
@@ -1616,11 +1789,14 @@ class Reader {
         fitWideTables(doc);
         try { await doc.fonts.ready; } catch { /* not supported */ }
         if (token !== this._countToken) return;
-        const el = doc.scrollingElement || doc.documentElement;
-        if (this.pageCounts[i] == null) this.pageCounts[i] = Math.max(1, Math.ceil((el.scrollWidth - M - 1) / W));
+        if (this.pageCounts[i] == null) {
+          this.pageCounts[i] = this._measurePages(doc).columns;
+          this.chapterMarks[i] = this._findChapterMarks(doc, i);
+        }
       } catch (err) {
         console.warn('Could not count pages for chapter', i, err);
         this.pageCounts[i] = 1;
+        this.chapterMarks[i] = [];
       }
     }
     frame.removeAttribute('srcdoc');
@@ -1671,15 +1847,68 @@ class Reader {
     }
   }
 
+  // How many screens and single pages a laid-out chapter takes. The two differ
+  // in two-page spreads, where the last right-hand page can be empty.
+  _measurePages(doc) {
+    const el = doc.scrollingElement || doc.documentElement;
+    const screens = Math.max(1, Math.ceil((el.scrollWidth - this._margin - 1) / this._width));
+    if (this._cols === 1 || !doc.body) return { screens, columns: screens };
+    const range = doc.createRange();
+    range.selectNodeContents(doc.body);
+    const right = range.getBoundingClientRect().right + doc.defaultView.scrollX;
+    const used = Math.ceil((right - this._margin - 1) / (this._width / this._cols));
+    return { screens, columns: Math.min(screens * this._cols, Math.max((screens - 1) * this._cols + 1, used)) };
+  }
+
+  // Pages (0-based) on which chapters start in a laid-out spine item. atTop
+  // tells whether the previous chapter's text shares that page.
+  _findChapterMarks(doc, index) {
+    return this.chapterStarts[index].map((fragment) => {
+      const el = fragment && (doc.getElementById(fragment) || doc.getElementsByName(fragment)[0]);
+      const rect = el && el.getClientRects()[0];
+      if (!rect) return { page: 0, atTop: true };
+      return {
+        page: Math.max(0, Math.floor((rect.left + doc.defaultView.scrollX + 1) / (this._width / this._cols))),
+        atTop: rect.top < this._vpad + this._height * 0.08,
+      };
+    }).sort((a, b) => a.page - b.page);
+  }
+
+  // Last single page on screen, 0-based within the chapter file.
+  _lastVisiblePage() {
+    return Math.min(this.columns, (this.page + 1) * this._cols) - 1;
+  }
+
+  // Pages after the ones on screen until the next chapter starts. A chapter can
+  // span several files or share one, so this follows the table of contents.
+  // null while the files it needs have not been counted yet.
+  _pagesLeftInChapter() {
+    if (!this.paginated || !this.chapterMarks || !this.chapterMarks[this.index]) return null;
+    const last = this._lastVisiblePage();
+    const next = this.chapterMarks[this.index].find((m) => m.page > last);
+    if (next) return next.page - last - (next.atTop ? 1 : 0);
+    let left = this.columns - 1 - last;
+    for (let i = this.index + 1; i < this.book.spine.length; i++) {
+      const starts = this.chapterStarts[i];
+      if (starts.includes('')) return left;
+      if (this.pageCounts[i] == null) return null;
+      const first = starts.length ? this.chapterMarks[i][0] : null;
+      if (first) return left + first.page + (first.atTop ? 0 : 1);
+      left += this.pageCounts[i];
+    }
+    return left;
+  }
+
   _countPages() {
     const doc = this.doc;
-    const el = doc.scrollingElement || doc.documentElement;
     if (this._spacer) this._spacer.remove();
     if (!this.paginated) {
-      this.pages = 1;
+      this.pages = this.columns = 1;
       return;
     }
-    this.pages = Math.max(1, Math.ceil((el.scrollWidth - this._margin - 1) / this._width));
+    const { screens, columns } = this._measurePages(doc);
+    this.pages = screens;
+    this.columns = columns;
     // The content can end up to one margin short of the last page's right edge,
     // and the browser then refuses to scroll all the way to that page, leaving
     // it shifted sideways. A 1px marker at the far edge makes every page fully
@@ -1697,23 +1926,22 @@ class Reader {
     this._goTo({ fraction });
   }
 
-  _goTo({ fraction = 0, fragment = '', atEnd = false } = {}) {
+  _goTo({ fraction = 0, fragment = '', offset = null, atEnd = false } = {}) {
     const el = this.doc.scrollingElement || this.doc.documentElement;
     const target = fragment ? (this.doc.getElementById(fragment) || this.doc.getElementsByName(fragment)[0]) : null;
+    const rect = offset != null ? this._rectAtOffset(offset) : target && target.getBoundingClientRect();
 
     if (this.paginated) {
       let page;
       if (atEnd) page = this.pages - 1;
-      else if (target) {
-        const rect = target.getBoundingClientRect();
-        page = Math.floor((rect.left + this.win.scrollX) / this._width);
-      } else page = Math.floor(fraction * this.pages + 1e-6);
+      else if (rect) page = Math.floor((rect.left + this.win.scrollX) / this._width);
+      else page = Math.floor(fraction * this.pages + 1e-6);
       this._showPage(page);
     } else {
       const max = Math.max(0, el.scrollHeight - this._height);
       let top;
       if (atEnd) top = max;
-      else if (target) top = target.getBoundingClientRect().top + this.win.scrollY - 16;
+      else if (rect) top = rect.top + this.win.scrollY - 16;
       else top = fraction * max;
       this.win.scrollTo(0, Math.max(0, top));
       this._reportScroll();
@@ -1735,18 +1963,104 @@ class Reader {
     this._emit();
   }
 
+  // ---------- Bookmarks ----------
+
+  _rectAtOffset(offset) {
+    let start = 0;
+    for (const node of textNodes(this.doc)) {
+      if (offset < start + node.length) return charRect(node, offset - start);
+      start += node.length;
+    }
+    return null;
+  }
+
+  // Describes the current page so it can be found again in any layout: the
+  // position of its first character, plus a snippet to recognise it by.
+  // Pages without text (a full-page picture) fall back to the fraction.
+  captureBookmark() {
+    if (this.index < 0 || this._loading) return null;
+    const mark = { index: this.index, fraction: this.fraction, offset: null, text: '' };
+    // A line counts once it starts on this page.
+    const reached = (r) => (this.paginated ? r.left >= 0 : r.top >= 0);
+    let start = 0;
+    for (const node of textNodes(this.doc)) {
+      const base = start;
+      start += node.length;
+      if (!node.data.trim()) continue;
+      const range = this.doc.createRange();
+      range.selectNodeContents(node);
+      const rects = range.getClientRects();
+      if (!rects.length || !reached(rects[rects.length - 1])) continue;
+
+      // Binary search for the first character on this page.
+      let lo = 0;
+      let hi = node.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        let i = mid;
+        let rect = null;
+        while (i <= hi && !(rect = charRect(node, i))) i++;
+        if (!rect || reached(rect)) hi = mid; else lo = i + 1;
+      }
+      while (lo < node.length - 1 && (!node.data[lo].trim() || !charRect(node, lo))) lo++;
+      const bookmark = { ...mark, offset: base + lo };
+      if (!this.showsBookmark(bookmark)) break; // the text is on a later page
+      bookmark.text = this._snippet(node, lo);
+      return bookmark;
+    }
+    return mark;
+  }
+
+  // About a line of text from this position on, with paragraphs kept apart.
+  _snippet(node, from) {
+    const blockOf = (n) => n.parentElement.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, dt, dd, td, th, pre, div, section, body');
+    let text = node.data.slice(from);
+    let block = blockOf(node);
+    let started = false;
+    for (const next of textNodes(this.doc)) {
+      if (text.length > 400) break;
+      if (started) {
+        text += (blockOf(next) === block ? '' : ' ') + next.data;
+        block = blockOf(next);
+      }
+      if (next === node) started = true;
+    }
+    return text.replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
+
+  // True when the bookmarked spot is on screen.
+  showsBookmark({ index, fraction, offset }) {
+    if (index !== this.index || !this.doc || !this.doc.body) return false;
+    const rect = offset != null ? this._rectAtOffset(offset) : null;
+    if (this.paginated) {
+      if (rect) return rect.left >= 0 && rect.left < this._width;
+      return Math.floor(fraction * this.pages + 1e-6) === this.page;
+    }
+    if (rect) return rect.top >= 0 && rect.top < this._height;
+    return Math.abs(fraction - this.fraction) < 0.01;
+  }
+
   _emit() {
     let bookPage = null;
     let bookPages = null;
+    const last = this.paginated ? this._lastVisiblePage() : 0;
     if (this.paginated && this.pageCounts && this.pageCounts.every((c) => c != null)) {
       bookPages = this.pageCounts.reduce((a, b) => a + b, 0);
-      bookPage = this.pageCounts.slice(0, this.index).reduce((a, b) => a + b, 0) + this.page + 1;
+      bookPage = this.pageCounts.slice(0, this.index).reduce((a, b) => a + b, 0) + last + 1;
+    }
+    if (this._cards) {
+      const first = this.page * this._cols;
+      [...this._sheets.children].forEach((sheet, i) => {
+        // An empty right-hand page at the end of a chapter has no number.
+        sheet.textContent = bookPage && first + i <= last ? String(bookPage - last + first + i) : '';
+      });
     }
     this.onRelocate({
       index: this.index,
       fraction: this.fraction,
-      page: this.page,
-      pages: this.pages,
+      page: last + 1,
+      pages: this.columns,
+      pagesLeft: this._pagesLeftInChapter(),
       bookPage,
       bookPages,
       atStart: this.index === 0 && this._atChapterStart(),
@@ -1872,6 +2186,7 @@ class Reader {
     this.container.removeEventListener('pointerdown', this._onGutterDown);
     this.container.removeEventListener('click', this._onGutterClick);
     this.iframe.remove();
+    this._sheets.remove();
     if (this._counter) this._counter.remove();
   }
 }
@@ -1902,7 +2217,7 @@ const DEFAULT_SETTINGS = {
 const THEME_COLORS = { light: '#ffffff', sepia: '#f6efe1', grey: '#3a3b3f', dark: '#16171a' };
 
 let settings = loadSettings();
-let current = null; // { id, meta, book, reader, cumulative, tocFlat }
+let current = null; // { id, meta, book, reader, cumulative, tocFlat, bookmarks }
 let coverUrls = [];
 let saveTimer = null;
 let warnedNotPersistent = false;
@@ -2152,6 +2467,20 @@ function flattenToc(items, book, depth = 0, out = []) {
   return out;
 }
 
+// Where chapters start in each spine item, for "pages left in chapter". Entries
+// nested below the first one in the same file are sections of that chapter.
+function chapterStarts(tocFlat, book) {
+  const starts = book.spine.map(() => []);
+  const depths = [];
+  for (const { spineIndex, fragment, depth } of tocFlat) {
+    if (spineIndex < 0) continue;
+    if (depths[spineIndex] == null) depths[spineIndex] = depth;
+    if (depth <= depths[spineIndex]) starts[spineIndex].push(fragment || '');
+  }
+  // No usable table of contents: treat every file as a chapter.
+  return starts.some((s) => s.length) ? starts : book.spine.map(() => ['']);
+}
+
 function renderToc() {
   const { book } = current;
   const list = $('toc-list');
@@ -2189,15 +2518,117 @@ function currentTocIndex(index) {
   return best;
 }
 
+// ---------- Bookmarks ----------
+
+function visibleBookmarks() {
+  return current.bookmarks.filter((b) => current.reader.showsBookmark(b));
+}
+
+function syncBookmarkButton() {
+  const on = visibleBookmarks().length > 0;
+  const btn = $('btn-bookmark');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.title = on ? 'Remove bookmark (B)' : 'Bookmark this page (B)';
+}
+
+function setBookmarks(bookmarks) {
+  current.bookmarks = bookmarks.sort((a, b) => a.index - b.index || a.fraction - b.fraction);
+  db.updateBook(current.id, { bookmarks: current.bookmarks }).catch(showError);
+  syncBookmarkButton();
+  renderBookmarks();
+}
+
+function toggleBookmark() {
+  if (!current || !current.reader) return;
+  const here = visibleBookmarks();
+  if (here.length) {
+    setBookmarks(current.bookmarks.filter((b) => !here.includes(b)));
+    return;
+  }
+  const mark = current.reader.captureBookmark();
+  if (mark) setBookmarks([...current.bookmarks, { ...mark, label: $('chapter-title').textContent, addedAt: Date.now() }]);
+}
+
+function renderBookmarks() {
+  const { book, cumulative, bookmarks } = current;
+  const list = $('bookmark-list');
+  list.replaceChildren();
+  if (!bookmarks.length) {
+    const empty = document.createElement('p');
+    empty.className = 'bm-empty';
+    empty.textContent = 'No bookmarks yet. Use the bookmark button at the top of the page to save your place.';
+    list.appendChild(empty);
+    return;
+  }
+  const ul = document.createElement('ul');
+  for (const mark of bookmarks) {
+    const li = document.createElement('li');
+    li.className = 'bm-item';
+    const pct = Math.round(((cumulative[mark.index] + mark.fraction * book.spine[mark.index].size) / book.totalSize) * 100);
+
+    const go = document.createElement('button');
+    go.className = 'bm-go';
+    const label = document.createElement('span');
+    label.className = 'bm-label';
+    label.textContent = mark.label || 'Bookmark';
+    const text = document.createElement('span');
+    text.className = 'bm-text';
+    text.textContent = mark.text;
+    const where = document.createElement('span');
+    where.className = 'bm-text';
+    where.textContent = `${pct}%`;
+    go.append(label, text, where);
+    go.addEventListener('click', () => {
+      closePanels();
+      current.reader.display(mark).catch(showError);
+    });
+
+    const del = document.createElement('button');
+    del.className = 'icon-btn';
+    del.title = 'Remove bookmark';
+    del.setAttribute('aria-label', `Remove bookmark: ${mark.label || mark.text || `${pct}%`}`);
+    del.innerHTML = '<svg class="icon"><use href="#i-trash"/></svg>';
+    del.addEventListener('click', () => {
+      setBookmarks(current.bookmarks.filter((b) => b !== mark));
+      ($('bookmark-list').querySelector('button') || document.querySelector('[data-toc-tab="bookmarks"]')).focus();
+    });
+    li.append(go, del);
+    ul.appendChild(li);
+  }
+  list.appendChild(ul);
+}
+
+function showTocTab(name) {
+  for (const btn of document.querySelectorAll('[data-toc-tab]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tocTab === name));
+  }
+  $('toc-list').hidden = name !== 'chapters';
+  $('bookmark-list').hidden = name !== 'bookmarks';
+}
+
+// ---------- Position ----------
+
+function setProgress(progress) {
+  $('progress').style.setProperty('--progress', String(progress));
+  $('progress-text').textContent = `${Math.round(progress * 100)}%`;
+}
+
+function pagesLeftText(left) {
+  if (left == null) return '';
+  if (left === 0) return 'Last page of chapter';
+  return `${left} ${left === 1 ? 'page' : 'pages'} left in chapter`;
+}
+
 function onRelocate(loc) {
   if (!current) return;
   const { book, cumulative } = current;
   const progress = loc.atEnd
     ? 1
     : Math.min(1, (cumulative[loc.index] + loc.fraction * book.spine[loc.index].size) / book.totalSize);
-  const pct = Math.round(progress * 100);
   $('progress').value = String(Math.round(progress * 1000));
-  $('progress-text').textContent = `${pct}%`;
+  setProgress(progress);
+  $('chapter-left').textContent = pagesLeftText(loc.pagesLeft);
+  syncBookmarkButton();
 
   const tocIndex = currentTocIndex(loc.index);
   $('chapter-title').textContent = tocIndex >= 0 ? current.tocFlat[tocIndex].label : '';
@@ -2211,12 +2642,12 @@ function onRelocate(loc) {
     info.title = '';
   } else if (loc.bookPages) {
     info.textContent = compactFooter() ? `${loc.bookPage} / ${loc.bookPages}` : `Page ${loc.bookPage} of ${loc.bookPages}`;
-    info.title = `Page ${loc.page + 1} of ${loc.pages} in this section`;
+    info.title = `Page ${loc.page} of ${loc.pages} in this section`;
   } else {
     // Whole-book numbers appear once every chapter has been laid out.
     info.textContent = compactFooter()
-      ? `p. ${loc.page + 1}/${loc.pages}…`
-      : `Page ${loc.page + 1} of ${loc.pages} · counting…`;
+      ? `p. ${loc.page}/${loc.pages}…`
+      : `Page ${loc.page} of ${loc.pages} · counting…`;
     info.title = 'Counting pages in the whole book';
   }
   $('btn-prev').disabled = $('foot-prev').disabled = !!loc.atStart;
@@ -2245,6 +2676,9 @@ async function openBook(id) {
   $('viewer-loading').hidden = false;
   $('book-title').textContent = '';
   $('chapter-title').textContent = '';
+  $('page-info').textContent = '';
+  $('chapter-left').textContent = '';
+  $('btn-bookmark').setAttribute('aria-pressed', 'false');
   try {
     const meta = await db.getBook(id);
     const blob = meta && await db.getFile(id);
@@ -2253,12 +2687,15 @@ async function openBook(id) {
 
     const cumulative = [];
     book.spine.reduce((sum, s, i) => { cumulative[i] = sum; return sum + s.size; }, 0);
-    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book) };
+    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book), bookmarks: meta.bookmarks || [] };
     document.title = `${meta.title} — Folio`;
     $('book-title').textContent = meta.title;
     renderToc();
+    renderBookmarks();
 
-    current.reader = new Reader($('viewer'), book, { settings, onRelocate, onError: showError });
+    current.reader = new Reader($('viewer'), book, {
+      settings, chapterStarts: chapterStarts(current.tocFlat, book), onRelocate, onError: showError,
+    });
     current.reader.setKeyHandler(onKey);
     const start = meta.location || { index: Math.max(0, book.spine.findIndex((s) => s.linear)) };
     await current.reader.display(start);
@@ -2309,6 +2746,7 @@ function openPanel(name) {
   $('scrim').hidden = false;
   $(name === 'toc' ? 'btn-toc' : 'btn-settings').setAttribute('aria-expanded', 'true');
   if (name === 'toc') {
+    showTocTab('chapters');
     const active = panel.querySelector('button.active');
     if (active) active.scrollIntoView({ block: 'center' });
     (active || panel.querySelector('button:not([data-close])'))?.focus();
@@ -2365,6 +2803,9 @@ function onKey(e) {
     case 't':
     case 'T':
       openPanel('toc'); break;
+    case 'b':
+    case 'B':
+      toggleBookmark(); break;
     default:
   }
 }
@@ -2477,15 +2918,17 @@ function init() {
   $('btn-library').addEventListener('click', () => { location.hash = ''; });
   $('btn-toc').addEventListener('click', () => openPanel('toc'));
   $('btn-settings').addEventListener('click', () => openPanel('settings'));
+  $('btn-bookmark').addEventListener('click', toggleBookmark);
+  for (const btn of document.querySelectorAll('[data-toc-tab]')) {
+    btn.addEventListener('click', () => showTocTab(btn.dataset.tocTab));
+  }
   $('scrim').addEventListener('click', closePanels);
   for (const btn of document.querySelectorAll('[data-close]')) btn.addEventListener('click', closePanels);
   $('btn-prev').addEventListener('click', () => current && current.reader.prev());
   $('btn-next').addEventListener('click', () => current && current.reader.next());
   $('foot-prev').addEventListener('click', () => current && current.reader.prev());
   $('foot-next').addEventListener('click', () => current && current.reader.next());
-  $('progress').addEventListener('input', (e) => {
-    $('progress-text').textContent = `${Math.round(Number(e.target.value) / 10)}%`;
-  });
+  $('progress').addEventListener('input', (e) => setProgress(Number(e.target.value) / 1000));
   $('progress').addEventListener('change', (e) => seek(Number(e.target.value) / 1000));
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', route);

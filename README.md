@@ -12,10 +12,12 @@ Folio is an EPUB reader that runs entirely in the browser. You host it as a plai
 - **Reader:**
   - Paginated mode (two columns on wide screens) or continuous scroll mode
   - Table of contents (EPUB 3 nav or EPUB 2 NCX) that highlights the current chapter
+  - Bookmarks (on wide screens): save a page with the top-bar button or `B`, and find it again under Contents → Bookmarks, even after changing the text size
+  - Page numbers, and how many pages are left in the current chapter (wide screens, paginated mode)
   - Progress slider for jumping anywhere in the book
   - Internal links and footnotes work; external links open in a new tab
 - **Display settings:** Grey (the default), Auto, Light, Sepia or Dark theme; Normal (book-shaped) or Wide page width; text size; font; line spacing; margins; justified text.
-- **Navigation:** arrow keys, PageUp/PageDown, Space, mouse wheel, clicking the empty area to the left or right of the page, swiping, or `T` to open the contents.
+- **Navigation:** arrow keys, PageUp/PageDown, Space, mouse wheel, clicking the empty area to the left or right of the page, swiping, `T` to open the contents, or `B` to bookmark the page.
 - **Phones:** page-turn buttons in the footer, swipe to turn pages, and wide tables or boxes squeezed to fit the screen. Settings that only matter on wide screens are hidden.
 - **Safe rendering:** scripts inside books are removed, and each chapter is shown in a sandboxed iframe that cannot run scripts.
 
