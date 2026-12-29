@@ -37,6 +37,10 @@ const scripts = MODULES.map(convertModule).join('\n\n')
 
 const icon = `data:image/svg+xml,${encodeURIComponent(read('icons/icon.svg').trim())}`;
 
+// Fonts travel inside the file too.
+const css = read('css/style.css').replace(/url\("\.\.\/(fonts\/[\w.-]+)"\)/g,
+  (_, file) => `url("data:font/woff2;base64,${fs.readFileSync(path.join(root, file)).toString('base64')}")`);
+
 let html = read('index.html');
 const replaceOnce = (pattern, replacement) => {
   if (!pattern.test(html)) throw new Error(`Pattern not found in index.html: ${pattern}`);
@@ -45,7 +49,7 @@ const replaceOnce = (pattern, replacement) => {
 replaceOnce(/\s*<link rel="manifest"[^>]*>/, '');
 replaceOnce(/\s*<link rel="apple-touch-icon"[^>]*>/, '');
 replaceOnce(/<link rel="icon"[^>]*>/, `<link rel="icon" href="${icon}" type="image/svg+xml">`);
-replaceOnce(/<link rel="stylesheet" href="css\/style.css">/, () => `<style>\n${read('css/style.css')}</style>`);
+replaceOnce(/<link rel="stylesheet" href="css\/style.css">/, () => `<style>\n${css}</style>`);
 // Classic (non-module) script at the end of <body>, so the DOM exists when it runs.
 replaceOnce(/\s*<script type="module" src="js\/app.js"><\/script>/, '');
 replaceOnce(/<\/body>/, () => `<script>\n"use strict";\n(() => {\nconst __modules = {};\n${scripts}\n})();\n</script>\n</body>`);

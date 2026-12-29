@@ -1,11 +1,14 @@
 // Service worker: precaches the app shell so Folio opens with no network.
 // Bump VERSION whenever any file in APP_SHELL changes.
 
-const VERSION = 'folio-v10';
+const VERSION = 'folio-v11';
 const APP_SHELL = [
   './',
   './index.html',
   './css/style.css',
+  './fonts/inter-latin.woff2',
+  './fonts/literata-latin-600.woff2',
+  './fonts/literata-latin-400-italic.woff2',
   './js/app.js',
   './js/db.js',
   './js/epub.js',

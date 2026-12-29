@@ -101,13 +101,17 @@ export function resolveTheme(name) {
 }
 
 export class Reader {
-  constructor(container, book, { settings, chapterStarts, onRelocate, onError }) {
+  constructor(container, book, { settings, chapterStarts, anchors, bookmarks, onRelocate, onTap, onError }) {
     this.container = container;
     this.book = book;
     this.settings = settings;
     // Per spine item: the fragments at which a chapter starts ('' = top of file).
     this.chapterStarts = chapterStarts || book.spine.map(() => ['']);
+    // Per spine item: the fragments the table of contents links to.
+    this.anchors = anchors || book.spine.map(() => []);
+    this.bookmarks = bookmarks || (() => []);
     this.onRelocate = onRelocate || (() => {});
+    this.onTap = onTap || (() => {});
     this.onError = onError || ((e) => console.error(e));
     this.index = -1;
     this.page = 0;
@@ -118,6 +122,8 @@ export class Reader {
     this._wheelLock = 0;
     this.pageCounts = null; // single pages per spine item for the current layout
     this.chapterMarks = null; // where chapters start within each spine item
+    this.anchorPages = null; // per spine item: Map of fragment -> page
+    this.markPages = null; // per spine item: Map of bookmark offset -> page
     this.textLengths = []; // characters per spine item, filled in while counting
     this._countKey = null;
     this._countToken = 0;
@@ -254,7 +260,8 @@ export class Reader {
     const W = this._width;
     const H = this._height;
     const M = this._margin;
-    const V = this._vpad;
+    const top = this._padTop;
+    const bottom = this._padBottom;
     const fontFamily = FONTS[s.fontFamily];
     const lines = [];
 
@@ -291,14 +298,14 @@ export class Reader {
       const cols = this._cols;
       lines.push(`html { width: ${W}px !important; height: ${H}px !important; margin: 0 !important; padding: 0 !important; overflow: hidden !important; max-width: none !important; }`);
       lines.push(`body { box-sizing: border-box !important; width: auto !important; max-width: none !important; height: ${H}px !important;
-        min-height: 0 !important; margin: 0 ${M}px !important; padding: ${V}px 0 !important; overflow: visible !important;
+        min-height: 0 !important; margin: 0 ${M}px !important; padding: ${top}px 0 ${bottom}px !important; overflow: visible !important;
         column-count: ${cols} !important; column-gap: ${2 * M}px !important; column-fill: auto !important; column-width: auto !important; }`);
-      lines.push(`img, svg, video, image { max-width: 100% !important; max-height: ${H - 2 * V}px !important; object-fit: contain; box-sizing: border-box; break-inside: avoid; }`);
+      lines.push(`img, svg, video, image { max-width: 100% !important; max-height: ${H - top - bottom}px !important; object-fit: contain; box-sizing: border-box; break-inside: avoid; }`);
       lines.push('h1, h2, h3, h4, h5, h6 { break-after: avoid; break-inside: avoid; }');
       lines.push('p, li, blockquote { orphans: 2; widows: 2; }');
     } else {
       lines.push('html { overflow-x: hidden !important; overflow-y: auto !important; height: auto !important; }');
-      lines.push(`body { box-sizing: border-box !important; max-width: ${s.pageWidth === 'wide' ? 'none' : '46em'} !important; margin: 0 auto !important; padding: ${V}px ${M}px ${V * 2}px !important; }`);
+      lines.push(`body { box-sizing: border-box !important; max-width: ${s.pageWidth === 'wide' ? 'none' : '46em'} !important; margin: 0 auto !important; padding: ${top}px ${M}px ${Math.max(40, bottom * 2)}px !important; }`);
       lines.push('img, svg, video { max-width: 100% !important; height: auto; }');
     }
     return lines.join('\n');
@@ -322,7 +329,7 @@ export class Reader {
         ? available / this._cols
         : Math.min(available / this._cols, Math.max(320, (H - 2 * inset) * SHEET_RATIO + SHEET_GAP), 760);
       this._width = Math.floor(slot * this._cols);
-      const pad = Math.min(72, Math.max(28, (slot - SHEET_GAP) * 0.097));
+      const pad = Math.min(72, Math.max(28, (slot - SHEET_GAP) * 0.0896));
       this._margin = Math.round(SHEET_GAP / 2 + pad * scale);
     } else if (this.paginated) {
       this._cols = this.settings.spread !== 'single' && available >= 1000 ? 2 : 1;
@@ -332,14 +339,23 @@ export class Reader {
         ? available / this._cols
         : Math.min(available / this._cols, Math.max(320, H * 0.75), 760);
       this._width = Math.floor(pageW * this._cols);
-      this._margin = Math.round((pageW < 500 ? 20 : Math.min(64, Math.max(28, pageW * 0.07))) * scale);
+      this._margin = Math.round((pageW < 500 ? 24 : Math.min(64, Math.max(28, pageW * 0.07))) * scale);
     } else {
       this._cols = 1;
       this._width = available;
-      this._margin = Math.round((available < 600 ? 20 : Math.min(72, Math.max(32, available * 0.05))) * scale);
+      this._margin = Math.round((available < 600 ? 24 : Math.min(72, Math.max(32, available * 0.05))) * scale);
     }
     this._height = H;
-    this._vpad = this._cards ? (inset === 28 ? 84 : 52) : (H < 500 ? 20 : 40);
+    if (this._cards) {
+      this._padTop = this._padBottom = inset === 28 ? 76 : 42; // 48 / 28 inside the sheet
+    } else if (matchMedia('(max-width: 699px)').matches) {
+      // Text starts below where the top bar appears, so showing it hides nothing.
+      // The strip under the page provides the space at the bottom.
+      this._padTop = H < 500 ? 40 : 80;
+      this._padBottom = 0;
+    } else {
+      this._padTop = this._padBottom = H < 500 ? 20 : 40;
+    }
     this._layoutSheets(inset);
     // Lets the page-turn buttons fill the space beside the page.
     this.container.parentElement.style.setProperty('--spread-width', `${this._width}px`);
@@ -375,18 +391,25 @@ export class Reader {
         this._countKey = key;
         this.pageCounts = new Array(this.book.spine.length).fill(null);
         this.chapterMarks = new Array(this.book.spine.length).fill(null);
+        this.anchorPages = [];
+        this.markPages = [];
         this._countAllPages();
       }
       this.pageCounts[this.index] = this.columns;
       this.textLengths[this.index] = this.doc.body ? this.doc.body.textContent.length : 0;
       this.chapterMarks[this.index] = this._findChapterMarks(this.doc, this.index);
+      this._recordPages(this.doc, this.index);
+    } else {
+      // Stop a count in progress: it would measure pages with scroll-mode styles.
+      this._countToken++;
+      this._countKey = null;
     }
   }
 
   // Everything that changes how many pages a chapter takes.
   _layoutKey() {
     const s = this.settings;
-    return JSON.stringify([this._width, this._height, this._cols, this._margin, this._vpad,
+    return JSON.stringify([this._width, this._height, this._cols, this._margin, this._padTop, this._padBottom,
       s.fontSize, s.fontFamily, s.lineHeight, s.justify]);
   }
 
@@ -432,6 +455,7 @@ export class Reader {
           this.pageCounts[i] = this._measurePages(doc).columns;
           this.textLengths[i] = doc.body ? doc.body.textContent.length : 0;
           this.chapterMarks[i] = this._findChapterMarks(doc, i);
+          this._recordPages(doc, i);
         }
       } catch (err) {
         console.warn('Could not count pages for chapter', i, err);
@@ -508,10 +532,43 @@ export class Reader {
       const rect = el && el.getClientRects()[0];
       if (!rect) return { page: 0, atTop: true };
       return {
-        page: Math.max(0, Math.floor((rect.left + doc.defaultView.scrollX + 1) / (this._width / this._cols))),
-        atTop: rect.top < this._vpad + this._height * 0.08,
+        page: this._pageAt(doc, rect),
+        atTop: rect.top < this._padTop + this._height * 0.08,
       };
     }).sort((a, b) => a.page - b.page);
+  }
+
+  // Single page (0-based) a rectangle is on in a laid-out spine item.
+  _pageAt(doc, rect) {
+    return Math.max(0, Math.floor((rect.left + doc.defaultView.scrollX + 1) / (this._width / this._cols)));
+  }
+
+  // Remembers where contents entries and bookmarks are, for their page numbers.
+  _recordPages(doc, index) {
+    const anchors = this.anchorPages[index] = new Map();
+    for (const fragment of this.anchors[index]) {
+      const el = doc.getElementById(fragment) || doc.getElementsByName(fragment)[0];
+      const rect = el && el.getClientRects()[0];
+      if (rect) anchors.set(fragment, this._pageAt(doc, rect));
+    }
+    const marks = this.markPages[index] = new Map();
+    for (const mark of this.bookmarks()) {
+      if (mark.index !== index || mark.offset == null) continue;
+      const rect = this._rectAtOffset(mark.offset, doc);
+      if (rect) marks.set(mark.offset, this._pageAt(doc, rect));
+    }
+  }
+
+  // Whole-book page number (from 1) of a contents entry or a bookmark; null
+  // until the chapters up to it have been counted.
+  bookPageOf({ index, fragment = '', offset = null, fraction = 0 }) {
+    if (!this.paginated || !this.pageCounts || index < 0) return null;
+    const counts = this.pageCounts.slice(0, index + 1);
+    if (counts.some((c) => c == null)) return null;
+    const own = counts.pop();
+    const known = offset != null ? this.markPages[index]?.get(offset) : this.anchorPages[index]?.get(fragment);
+    const page = known ?? Math.floor(fraction * own + 1e-6);
+    return counts.reduce((a, b) => a + b, 0) + Math.min(page, own - 1) + 1;
   }
 
   // Last single page on screen, 0-based within the chapter file.
@@ -605,9 +662,9 @@ export class Reader {
 
   // ---------- Bookmarks ----------
 
-  _rectAtOffset(offset) {
+  _rectAtOffset(offset, doc = this.doc) {
     let start = 0;
-    for (const node of textNodes(this.doc)) {
+    for (const node of textNodes(doc)) {
       if (offset < start + node.length) return charRect(node, offset - start);
       start += node.length;
     }
@@ -646,6 +703,7 @@ export class Reader {
       const bookmark = { ...mark, offset: base + lo };
       if (!this.showsBookmark(bookmark)) break; // the text is on a later page
       bookmark.text = this._snippet(node, lo);
+      if (this.paginated) this.markPages[this.index].set(bookmark.offset, this._pageAt(this.doc, charRect(node, lo)));
       return bookmark;
     }
     return mark;
@@ -689,13 +747,6 @@ export class Reader {
       bookPages = this.pageCounts.reduce((a, b) => a + b, 0);
       textLength = this.textLengths.reduce((a, b) => a + b, 0);
       bookPage = this.pageCounts.slice(0, this.index).reduce((a, b) => a + b, 0) + last + 1;
-    }
-    if (this._cards) {
-      const first = this.page * this._cols;
-      [...this._sheets.children].forEach((sheet, i) => {
-        // An empty right-hand page at the end of a chapter has no number.
-        sheet.textContent = bookPage && first + i <= last ? String(bookPage - last + first + i) : '';
-      });
     }
     this.onRelocate({
       index: this.index,
@@ -794,9 +845,12 @@ export class Reader {
       }
       const target = resolveHref(this.book.spine[this.index].path, href);
       if (target) this.goToHref(target.path, target.fragment).catch(this.onError);
+      return;
     }
     // Clicks on the page itself never turn it, so selecting text is always
     // safe. Page turns come from the area outside the page (_onGutterClick).
+    const control = e.target.closest && e.target.closest('button, input, select, textarea, label, summary, audio, video');
+    if (!control && this.win.getSelection().isCollapsed) this.onTap();
   }
 
   _onWheel(e) {

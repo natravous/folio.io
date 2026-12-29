@@ -8,17 +8,17 @@ Folio is an EPUB reader that runs entirely in the browser. You host it as a plai
 
 - **Works offline.** A service worker precaches the app, and books are stored in IndexedDB. People can also install it as an app (PWA).
 - **No dependencies and no build step.** It's plain HTML, CSS and ES modules. ZIP decompression uses the browser's built-in `DecompressionStream`.
-- **Library:** add books by drag-and-drop or the file picker. It shows covers, remembers your reading position and progress, and detects duplicate files. On wide screens you can pick up your current book from the top of the page, search by title or author, sort, and show only unread or finished books.
+- **Library:** add books by drag-and-drop or the file picker. It shows covers, remembers your reading position and progress, and detects duplicate files. You can pick up your current book from the top of the page, search by title or author, sort, and show only unread or finished books.
 - **Reader:**
   - Paginated mode (two columns on wide screens) or continuous scroll mode
   - Table of contents (EPUB 3 nav or EPUB 2 NCX) that highlights the current chapter
-  - Bookmarks (on wide screens): save a page with the top-bar button or `B`, and find it again under Contents → Bookmarks, even after changing the text size
-  - Page numbers, and how many pages are left in the current chapter (wide screens, paginated mode)
+  - Bookmarks: save a page with the top-bar button or `B`, and find it again under Contents → Bookmarks, even after changing the text size
+  - Page numbers, and how many pages are left in the current chapter (paginated mode); the contents and bookmarks show page numbers too
   - Progress slider for jumping anywhere in the book
   - Internal links and footnotes work; external links open in a new tab
 - **Display settings:** Grey (the default), Auto, Light, Sepia or Dark theme; Normal (book-shaped) or Wide page width; text size; font; line spacing; margins; justified text.
 - **Navigation:** arrow keys, PageUp/PageDown, Space, mouse wheel, clicking the empty area to the left or right of the page, swiping, `T` to open the contents, or `B` to bookmark the page.
-- **Phones:** page-turn buttons in the footer, swipe to turn pages, and wide tables or boxes squeezed to fit the screen. Settings that only matter on wide screens are hidden.
+- **Phones:** the page fills the screen. Swipe to turn pages, and tap the page (or the line under it) to show or hide the controls. Contents, bookmarks and display settings open as bottom sheets. Wide tables or boxes are squeezed to fit the screen. Settings that only matter on wide screens are hidden.
 - **Safe rendering:** scripts inside books are removed, and each chapter is shown in a sandboxed iframe that cannot run scripts.
 
 ## Running locally
@@ -76,6 +76,7 @@ GitHub Pages on a free account only publishes public repositories.
 | `js/epub.js` | EPUB parsing (container, OPF, spine, TOC, cover) and resource rewriting |
 | `js/zip.js` | Minimal ZIP reader |
 | `js/db.js` | IndexedDB storage |
+| `fonts/` | Inter (interface) and Literata (generated covers), SIL Open Font License |
 | `sw.js` | Service worker for offline use |
 | `manifest.webmanifest` | PWA manifest, including the `.epub` file handler |
 | `tools/build-single.mjs` | Builds `dist/folio.html`, the single-file version |

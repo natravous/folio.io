@@ -17,12 +17,12 @@ const DEFAULT_SETTINGS = {
   pageWidth: 'normal',
   justify: false,
 };
-const THEME_COLORS = { light: '#ffffff', sepia: '#f6efe1', grey: '#3a3b3f', dark: '#16171a' };
+// Phones: bottom sheets, and reading controls that hide while you read.
+const phone = matchMedia('(max-width: 699px)');
 
 let settings = loadSettings();
 let current = null; // { id, meta, book, reader, cumulative, tocFlat, bookmarks }
 const coverUrls = new Map(); // book id -> object URL
-let openTocNext = false; // open the contents once the next book has loaded
 let saveTimer = null;
 let warnedNotPersistent = false;
 
@@ -45,13 +45,22 @@ function saveSettings() {
 }
 
 function applyAppTheme() {
-  const theme = resolveTheme(settings.theme);
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', THEME_COLORS[theme]);
+  document.documentElement.dataset.theme = resolveTheme(settings.theme);
+  syncThemeColor();
 }
 
+// The browser's own bars take the colour of whatever is next to them.
+function syncThemeColor() {
+  const reader = $('reader-view');
+  const pageOnly = phone.matches && !reader.hidden && !reader.classList.contains('controls');
+  const color = getComputedStyle(document.documentElement).getPropertyValue(pageOnly ? '--bg' : '--canvas').trim();
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', color);
+}
+
+const SETTING_GROUPS = '.segmented[data-setting], .swatches[data-setting]';
+
 function syncSettingsUI() {
-  for (const group of document.querySelectorAll('.segmented[data-setting]')) {
+  for (const group of document.querySelectorAll(SETTING_GROUPS)) {
     for (const btn of group.querySelectorAll('button')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.value === settings[group.dataset.setting]));
     }
@@ -74,7 +83,7 @@ function updateSetting(key, value) {
 }
 
 function bindSettings() {
-  for (const group of document.querySelectorAll('.segmented[data-setting]')) {
+  for (const group of document.querySelectorAll(SETTING_GROUPS)) {
     group.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-value]');
       if (btn) updateSetting(group.dataset.setting, btn.dataset.value);
@@ -107,14 +116,18 @@ function toast(message, { error = false, timeout = 3500 } = {}) {
 
 // ---------- Library ----------
 
-function hueFor(text) {
+// Generated covers, for books that come without one.
+const COVER_COLORS = [
+  ['#385c8c', '#1c2a4d'], ['#8c3b4a', '#4a1c2a'], ['#2e6e73', '#123a40'], ['#4b4b4b', '#1e1e22'],
+  ['#a0672b', '#5a3313'], ['#5b4e8c', '#2b2350'], ['#4c7a3b', '#203d18'],
+];
+
+function coverColors(text) {
   let h = 0;
-  for (const ch of text) h = (h * 31 + ch.codePointAt(0)) % 360;
-  return h;
+  for (const ch of text) h = (h * 31 + ch.codePointAt(0)) % 9973;
+  return COVER_COLORS[h % COVER_COLORS.length];
 }
 
-// Library controls are desktop-only; phones always show every book.
-const wideLibrary = matchMedia('(min-width: 700px)');
 const FINISHED = 0.995; // shown as 100%
 let library = [];
 let libraryView = 'recent'; // recent | title | author (order), unread | finished (filter)
@@ -138,10 +151,10 @@ function makeCover(meta) {
     img.alt = '';
     cover.appendChild(img);
   } else {
-    const hue = hueFor(meta.title);
+    const [from, to] = coverColors(meta.title);
     const fb = document.createElement('div');
     fb.className = 'cover-fallback';
-    fb.style.background = `linear-gradient(160deg, hsl(${hue} 45% 38%), hsl(${(hue + 40) % 360} 50% 22%))`;
+    fb.style.background = `linear-gradient(to bottom right, ${from}, ${to} 83%)`;
     const t = document.createElement('div');
     t.className = 'cf-title';
     t.textContent = meta.title;
@@ -187,7 +200,10 @@ function makeCard(meta) {
     label.textContent = `${pct}%`;
     progress.append(bar, label);
   } else {
-    progress.textContent = 'New';
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = 'New';
+    progress.appendChild(badge);
   }
   info.appendChild(progress);
   open.appendChild(info);
@@ -230,17 +246,16 @@ function renderContinue(searching) {
   $('continue-title').textContent = meta.title;
   $('continue-author').textContent = meta.author || 'Unknown author';
   const page = meta.page ? `page ${meta.page} of ${meta.pages}` : '';
-  $('continue-place').textContent = [meta.chapter, page].filter(Boolean).join(' — ');
+  $('continue-chapter').textContent = meta.chapter || '';
+  $('continue-page').textContent = page && meta.chapter ? `${phone.matches ? ' · ' : ' — '}${page}` : page;
   $('continue-bar').style.width = `${pct}%`;
-  $('continue-left').textContent = [`${pct}%`, timeLeftText(meta)].filter(Boolean).join(' · ');
-  $('continue-resume').onclick = () => { location.hash = `#/book/${meta.id}`; };
-  $('continue-toc').onclick = () => { openTocNext = true; location.hash = `#/book/${meta.id}`; };
+  $('continue-left').textContent = [`${pct}%`, phone.matches ? '' : timeLeftText(meta)].filter(Boolean).join(' · ');
+  $('continue').onclick = () => { location.hash = `#/book/${meta.id}`; }; // includes the Resume button
 }
 
 function renderBooks() {
-  const wide = wideLibrary.matches;
-  const view = wide ? libraryView : 'recent';
-  const query = wide ? $('search').value.trim().toLowerCase() : '';
+  const view = libraryView;
+  const query = $('search').value.trim().toLowerCase();
   for (const chip of document.querySelectorAll('[data-library-view]')) {
     chip.setAttribute('aria-pressed', String(chip.dataset.libraryView === view));
   }
@@ -263,13 +278,26 @@ function renderBooks() {
   renderContinue(!!query);
 }
 
+// Phones: the search field takes over the app bar.
+function toggleSearch(open) {
+  document.querySelector('.lib-header').classList.toggle('searching', open);
+  $('btn-search').setAttribute('aria-expanded', String(open));
+  $('btn-search').setAttribute('aria-label', open ? 'Close search' : 'Search library');
+  if (open) {
+    $('search').focus();
+  } else if ($('search').value) {
+    $('search').value = '';
+    renderBooks();
+  }
+}
+
 async function renderLibrary() {
   library = await db.listBooks();
   for (const url of coverUrls.values()) URL.revokeObjectURL(url);
   coverUrls.clear();
   $('empty-state').hidden = library.length > 0;
-  $('search-box').hidden = $('library-heading').hidden = !library.length;
-  if (!library.length) $('search').value = '';
+  $('lib-actions').hidden = $('library-heading').hidden = !library.length;
+  if (!library.length) toggleSearch(false);
   renderBooks();
 }
 
@@ -355,30 +383,61 @@ function chapterStarts(tocFlat, book) {
   return starts.some((s) => s.length) ? starts : book.spine.map(() => ['']);
 }
 
+// Fragments the contents link to in each spine item, for their page numbers.
+function tocAnchors(tocFlat, book) {
+  const anchors = book.spine.map(() => []);
+  for (const { spineIndex, fragment } of tocFlat) {
+    if (spineIndex >= 0 && fragment) anchors[spineIndex].push(fragment);
+  }
+  return anchors;
+}
+
 function renderToc() {
   const { book } = current;
   const list = $('toc-list');
   list.replaceChildren();
   let n = 0;
-  const build = (items) => {
+  const build = (items, depth = 0) => {
     const ul = document.createElement('ul');
     for (const item of items) {
       const li = document.createElement('li');
       const btn = document.createElement('button');
-      btn.textContent = item.label;
+      btn.className = 'toc-item';
+      btn.style.setProperty('--depth', String(Math.min(depth, 5)));
+      const label = document.createElement('span');
+      label.className = 'toc-label';
+      label.textContent = item.label;
+      const page = document.createElement('span');
+      page.className = 'toc-page';
+      btn.append(label, page);
       btn.dataset.tocIndex = String(n++);
       if (!item.path || book.spineIndexOf(item.path) < 0) btn.disabled = true;
       btn.addEventListener('click', () => {
         closePanels();
+        setControls(false);
         current.reader.goToHref(item.path, item.fragment).catch(showError);
       });
       li.appendChild(btn);
-      if (item.children.length) li.appendChild(build(item.children));
+      if (item.children.length) li.appendChild(build(item.children, depth + 1));
       ul.appendChild(li);
     }
     return ul;
   };
   list.appendChild(build(book.toc));
+}
+
+// Page numbers in the contents panel. They depend on the text size and window,
+// and arrive once the chapters before them have been counted.
+function syncPanelPages() {
+  if (!current || !current.reader || $('toc-panel').hidden) return;
+  for (const btn of $('toc-list').querySelectorAll('.toc-item')) {
+    const { spineIndex, fragment } = current.tocFlat[btn.dataset.tocIndex];
+    btn.querySelector('.toc-page').textContent = current.reader.bookPageOf({ index: spineIndex, fragment }) ?? '';
+  }
+  $('bookmark-list').querySelectorAll('.bm-place').forEach((el, i) => {
+    const page = current.reader.bookPageOf(current.bookmarks[i]);
+    el.textContent = [page && `Page ${page}`, el.dataset.percent].filter(Boolean).join(' · ');
+  });
 }
 
 // The TOC entry for a location is the last one that starts at or before it.
@@ -442,6 +501,9 @@ function renderBookmarks() {
 
     const go = document.createElement('button');
     go.className = 'bm-go';
+    go.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>';
+    const body = document.createElement('span');
+    body.className = 'bm-body';
     const label = document.createElement('span');
     label.className = 'bm-label';
     label.textContent = mark.label || 'Bookmark';
@@ -449,11 +511,13 @@ function renderBookmarks() {
     text.className = 'bm-text';
     text.textContent = mark.text;
     const where = document.createElement('span');
-    where.className = 'bm-text';
-    where.textContent = `${pct}%`;
-    go.append(label, text, where);
+    where.className = 'bm-place';
+    where.dataset.percent = `${pct}%`;
+    body.append(label, text, where);
+    go.appendChild(body);
     go.addEventListener('click', () => {
       closePanels();
+      setControls(false);
       current.reader.display(mark).catch(showError);
     });
 
@@ -470,6 +534,7 @@ function renderBookmarks() {
     ul.appendChild(li);
   }
   list.appendChild(ul);
+  syncPanelPages();
 }
 
 function showTocTab(name) {
@@ -501,7 +566,7 @@ function onRelocate(loc) {
     : Math.min(1, (cumulative[loc.index] + loc.fraction * book.spine[loc.index].size) / book.totalSize);
   $('progress').value = String(Math.round(progress * 1000));
   setProgress(progress);
-  $('chapter-left').textContent = pagesLeftText(loc.pagesLeft);
+  $('chapter-left').textContent = $('foot-left').textContent = pagesLeftText(loc.pagesLeft);
   syncBookmarkButton();
 
   const tocIndex = currentTocIndex(loc.index);
@@ -514,16 +579,20 @@ function onRelocate(loc) {
   if (settings.flow === 'scrolled') {
     info.textContent = `Section ${loc.index + 1} of ${book.spine.length}`;
     info.title = '';
+    $('foot-page').textContent = `${Math.round(progress * 100)}%`;
   } else if (loc.bookPages) {
-    info.textContent = compactFooter() ? `${loc.bookPage} / ${loc.bookPages}` : `Page ${loc.bookPage} of ${loc.bookPages}`;
+    info.textContent = `Page ${loc.bookPage} of ${loc.bookPages}`;
     info.title = `Page ${loc.page} of ${loc.pages} in this section`;
+    $('foot-page').textContent = loc.bookPage;
   } else {
     // Whole-book numbers appear once every chapter has been laid out.
-    info.textContent = compactFooter()
+    info.textContent = phone.matches
       ? `p. ${loc.page}/${loc.pages}…`
       : `Page ${loc.page} of ${loc.pages} · counting…`;
     info.title = 'Counting pages in the whole book';
+    $('foot-page').textContent = '';
   }
+  syncPanelPages();
   $('btn-prev').disabled = $('foot-prev').disabled = !!loc.atStart;
   $('btn-next').disabled = $('foot-next').disabled = !!loc.atEnd;
 
@@ -546,11 +615,6 @@ function savePlace() {
   if (current && current.place.location) db.updateBook(current.id, { ...current.place, lastOpened: Date.now() });
 }
 
-// Phones get a short "22 / 74" so the footer fits next to the page buttons.
-function compactFooter() {
-  return matchMedia('(max-width: 699px)').matches;
-}
-
 function showError(err) {
   console.error(err);
   toast(err && err.message ? err.message : String(err), { error: true, timeout: 6000 });
@@ -558,14 +622,13 @@ function showError(err) {
 
 async function openBook(id) {
   closeBook();
-  const showContents = openTocNext;
-  openTocNext = false;
+  setControls(false);
   showView('reader');
   $('viewer-loading').hidden = false;
   $('book-title').textContent = '';
   $('chapter-title').textContent = '';
   $('page-info').textContent = '';
-  $('chapter-left').textContent = '';
+  $('chapter-left').textContent = $('foot-left').textContent = $('foot-page').textContent = '';
   $('btn-bookmark').setAttribute('aria-pressed', 'false');
   try {
     const meta = await db.getBook(id);
@@ -582,13 +645,18 @@ async function openBook(id) {
     renderBookmarks();
 
     current.reader = new Reader($('viewer'), book, {
-      settings, chapterStarts: chapterStarts(current.tocFlat, book), onRelocate, onError: showError,
+      settings,
+      chapterStarts: chapterStarts(current.tocFlat, book),
+      anchors: tocAnchors(current.tocFlat, book),
+      bookmarks: () => (current ? current.bookmarks : []),
+      onRelocate,
+      onTap: toggleControls,
+      onError: showError,
     });
     current.reader.setKeyHandler(onKey);
     const start = meta.location || { index: Math.max(0, book.spine.findIndex((s) => s.linear)) };
     await current.reader.display(start);
     db.updateBook(id, { lastOpened: Date.now() });
-    if (showContents && current && current.id === id) openPanel('toc');
   } catch (err) {
     showError(err);
     location.hash = '';
@@ -622,21 +690,35 @@ function seek(overall) {
 
 // ---------- Panels ----------
 
+// Phones only: the bars above and below the page. Wide windows always show them.
+function setControls(on) {
+  $('reader-view').classList.toggle('controls', on);
+  syncThemeColor();
+}
+
+function toggleControls() {
+  if (phone.matches && !panelsOpen()) setControls(!$('reader-view').classList.contains('controls'));
+}
+
+// name: toc | bookmarks | settings
 function openPanel(name) {
-  const panel = $(name === 'toc' ? 'toc-panel' : 'settings-panel');
+  const contents = name !== 'settings';
+  const panel = $(contents ? 'toc-panel' : 'settings-panel');
   const wasOpen = !panel.hidden;
   closePanels();
   if (wasOpen) return;
   panel.hidden = false;
   $('scrim').hidden = false;
-  $(name === 'toc' ? 'btn-toc' : 'btn-settings').setAttribute('aria-expanded', 'true');
-  if (name === 'toc') {
-    showTocTab('chapters');
-    const active = panel.querySelector('button.active');
+  $('reader-view').classList.add('panel-open');
+  $(contents ? 'btn-toc' : 'btn-settings').setAttribute('aria-expanded', 'true');
+  if (contents) {
+    showTocTab(name === 'bookmarks' ? 'bookmarks' : 'chapters');
+    syncPanelPages();
+    const active = name === 'toc' && panel.querySelector('button.active');
     if (active) active.scrollIntoView({ block: 'center' });
-    (active || panel.querySelector('button:not([data-close])'))?.focus();
+    (active || panel.querySelector('[data-toc-tab][aria-pressed="true"]')).focus({ preventScroll: true });
   } else {
-    panel.querySelector('button, select, input')?.focus();
+    panel.querySelector('button')?.focus({ preventScroll: true });
   }
 }
 
@@ -644,12 +726,37 @@ function closePanels() {
   $('toc-panel').hidden = true;
   $('settings-panel').hidden = true;
   $('scrim').hidden = true;
+  $('reader-view').classList.remove('panel-open');
   $('btn-toc').setAttribute('aria-expanded', 'false');
   $('btn-settings').setAttribute('aria-expanded', 'false');
 }
 
 function panelsOpen() {
   return !$('toc-panel').hidden || !$('settings-panel').hidden;
+}
+
+// Phones: drag a sheet down by its header to close it.
+function bindSheetDrag(panel) {
+  const head = panel.querySelector('.panel-head');
+  let from = null;
+  const moved = (e) => Math.max(0, e.clientY - from);
+  head.addEventListener('pointerdown', (e) => {
+    if (!phone.matches || e.target.closest('button')) return;
+    from = e.clientY;
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener('pointermove', (e) => {
+    if (from != null) panel.style.transform = `translateY(${moved(e)}px)`;
+  });
+  const end = (e) => {
+    if (from == null) return;
+    const close = e.type === 'pointerup' && moved(e) > 80;
+    from = null;
+    panel.style.transform = '';
+    if (close) closePanels();
+  };
+  head.addEventListener('pointerup', end);
+  head.addEventListener('pointercancel', end);
 }
 
 // ---------- Keyboard ----------
@@ -663,7 +770,7 @@ function onKey(e) {
     return;
   }
   if (e.key === 'Escape') {
-    if (panelsOpen()) { closePanels(); e.preventDefault(); }
+    if (panelsOpen()) { closePanels(); e.preventDefault(); } else toggleControls();
     return;
   }
   if (panelsOpen()) return;
@@ -700,6 +807,7 @@ function onKey(e) {
 function showView(name) {
   $('library-view').hidden = name !== 'library';
   $('reader-view').hidden = name !== 'reader';
+  syncThemeColor();
 }
 
 async function route() {
@@ -754,24 +862,8 @@ function bindDragDrop() {
 // ---------- Offline support ----------
 
 function registerServiceWorker() {
-  const status = $('offline-status');
-  const show = (icon, text) => {
-    status.innerHTML = `<svg class="icon"><use href="#${icon}"/></svg><span class="pill-text"></span>`;
-    status.querySelector('.pill-text').textContent = text;
-    status.title = text;
-    status.hidden = false;
-  };
-  const refresh = () => {
-    if (!navigator.onLine) show('i-cloud-off', 'Offline');
-    else if (navigator.serviceWorker && navigator.serviceWorker.controller) show('i-check', 'Works offline');
-    else status.hidden = true;
-  };
-  window.addEventListener('online', refresh);
-  window.addEventListener('offline', refresh);
-
   // Opened straight from disk (single-file build): nothing to cache, already offline.
-  if (location.protocol === 'file:') { show('i-check', 'Works offline'); return; }
-  if (!('serviceWorker' in navigator)) { refresh(); return; }
+  if (location.protocol === 'file:' || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('sw.js').then((reg) => {
     reg.addEventListener('updatefound', () => {
       const worker = reg.installing;
@@ -782,9 +874,6 @@ function registerServiceWorker() {
       });
     });
   }).catch((err) => console.warn('Service worker registration failed', err));
-  navigator.serviceWorker.addEventListener('controllerchange', refresh);
-  navigator.serviceWorker.ready.then(refresh);
-  refresh();
 }
 
 // ---------- Init ----------
@@ -795,22 +884,33 @@ function init() {
   bindSettings();
   bindDragDrop();
 
+  for (const btn of document.querySelectorAll('[data-add-books]')) {
+    btn.addEventListener('click', () => $('file-input').click());
+  }
   $('file-input').addEventListener('change', async (e) => {
     const ids = await importFiles(e.target.files);
     e.target.value = '';
     if (ids.length === 1) location.hash = `#/book/${ids[0]}`;
   });
   $('search').addEventListener('input', renderBooks);
+  $('search').addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleSearch(false); });
+  $('btn-search').addEventListener('click', () => toggleSearch($('btn-search').getAttribute('aria-expanded') !== 'true'));
   $('sort').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-library-view]');
     if (!chip) return;
     libraryView = chip.dataset.libraryView;
     renderBooks();
   });
-  wideLibrary.addEventListener('change', renderBooks);
+  phone.addEventListener('change', () => { renderBooks(); syncThemeColor(); });
   $('btn-library').addEventListener('click', () => { location.hash = ''; });
   $('btn-toc').addEventListener('click', () => openPanel('toc'));
   $('btn-settings').addEventListener('click', () => openPanel('settings'));
+  for (const btn of document.querySelectorAll('[data-open-panel]')) {
+    btn.addEventListener('click', () => openPanel(btn.dataset.openPanel));
+  }
+  $('page-foot').addEventListener('click', toggleControls);
+  bindSheetDrag($('toc-panel'));
+  bindSheetDrag($('settings-panel'));
   $('btn-bookmark').addEventListener('click', toggleBookmark);
   for (const btn of document.querySelectorAll('[data-toc-tab]')) {
     btn.addEventListener('click', () => showTocTab(btn.dataset.tocTab));
