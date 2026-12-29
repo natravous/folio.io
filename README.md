@@ -8,7 +8,7 @@ Folio is an EPUB reader that runs entirely in the browser. You host it as a plai
 
 - **Works offline.** A service worker precaches the app, and books are stored in IndexedDB. People can also install it as an app (PWA).
 - **No dependencies and no build step.** It's plain HTML, CSS and ES modules. ZIP decompression uses the browser's built-in `DecompressionStream`.
-- **Library:** add books by drag-and-drop or the file picker. It shows covers, remembers your reading position and progress, and detects duplicate files.
+- **Library:** add books by drag-and-drop or the file picker. It shows covers, remembers your reading position and progress, and detects duplicate files. On wide screens you can pick up your current book from the top of the page, search by title or author, sort, and show only unread or finished books.
 - **Reader:**
   - Paginated mode (two columns on wide screens) or continuous scroll mode
   - Table of contents (EPUB 3 nav or EPUB 2 NCX) that highlights the current chapter

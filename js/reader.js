@@ -118,6 +118,7 @@ export class Reader {
     this._wheelLock = 0;
     this.pageCounts = null; // single pages per spine item for the current layout
     this.chapterMarks = null; // where chapters start within each spine item
+    this.textLengths = []; // characters per spine item, filled in while counting
     this._countKey = null;
     this._countToken = 0;
     this._counter = null;
@@ -377,6 +378,7 @@ export class Reader {
         this._countAllPages();
       }
       this.pageCounts[this.index] = this.columns;
+      this.textLengths[this.index] = this.doc.body ? this.doc.body.textContent.length : 0;
       this.chapterMarks[this.index] = this._findChapterMarks(this.doc, this.index);
     }
   }
@@ -428,6 +430,7 @@ export class Reader {
         if (token !== this._countToken) return;
         if (this.pageCounts[i] == null) {
           this.pageCounts[i] = this._measurePages(doc).columns;
+          this.textLengths[i] = doc.body ? doc.body.textContent.length : 0;
           this.chapterMarks[i] = this._findChapterMarks(doc, i);
         }
       } catch (err) {
@@ -680,9 +683,11 @@ export class Reader {
   _emit() {
     let bookPage = null;
     let bookPages = null;
+    let textLength = null;
     const last = this.paginated ? this._lastVisiblePage() : 0;
     if (this.paginated && this.pageCounts && this.pageCounts.every((c) => c != null)) {
       bookPages = this.pageCounts.reduce((a, b) => a + b, 0);
+      textLength = this.textLengths.reduce((a, b) => a + b, 0);
       bookPage = this.pageCounts.slice(0, this.index).reduce((a, b) => a + b, 0) + last + 1;
     }
     if (this._cards) {
@@ -700,6 +705,7 @@ export class Reader {
       pagesLeft: this._pagesLeftInChapter(),
       bookPage,
       bookPages,
+      textLength,
       atStart: this.index === 0 && this._atChapterStart(),
       atEnd: this.index === this.book.spine.length - 1 && this._atChapterEnd(),
     });

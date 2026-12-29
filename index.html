@@ -24,6 +24,7 @@
     <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5zM4 20.5A2.5 2.5 0 006.5 23H20v-5"/></symbol>
     <symbol id="i-cloud-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8 8a5 5 0 00-1 9.9h10M17.8 17.6A4 4 0 0016 10h-1.3a7 7 0 00-6.3-4.9"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
   </svg>
 
@@ -35,6 +36,10 @@
         <h1>Folio</h1>
       </div>
       <div class="lib-actions">
+        <label id="search-box" class="search wide-only" hidden>
+          <svg class="icon"><use href="#i-search"/></svg>
+          <input id="search" type="search" placeholder="Search title or author" aria-label="Search title or author" autocomplete="off">
+        </label>
         <span id="offline-status" class="pill" hidden></span>
         <label class="btn btn-primary" for="file-input">
           <svg class="icon"><use href="#i-plus"/></svg><span>Add books</span>
@@ -50,6 +55,35 @@
         <p><span class="desktop-only">Drop <code>.epub</code> files anywhere on this page, or choose them from your device.</span><span class="touch-only">Choose <code>.epub</code> files from your device.</span> Books are stored only in this browser and stay readable offline.</p>
         <label class="btn btn-primary" for="file-input"><svg class="icon"><use href="#i-plus"/></svg><span>Choose EPUB files</span></label>
       </div>
+      <section id="continue" class="continue wide-only" aria-labelledby="continue-label" hidden>
+        <div id="continue-cover" class="continue-cover"></div>
+        <div class="continue-details">
+          <h2 id="continue-label" class="eyebrow">Continue reading</h2>
+          <div id="continue-title" class="continue-title"></div>
+          <div id="continue-author" class="continue-line"></div>
+          <div id="continue-place" class="continue-line"></div>
+          <div class="continue-progress">
+            <div class="bar"><span id="continue-bar"></span></div>
+            <span id="continue-left"></span>
+          </div>
+          <div class="continue-actions">
+            <button id="continue-resume" class="btn btn-primary"><svg class="icon"><use href="#i-book"/></svg><span>Resume reading</span></button>
+            <button id="continue-toc" class="btn">Contents</button>
+          </div>
+        </div>
+      </section>
+      <div id="library-heading" class="library-heading wide-only" hidden>
+        <h2>Your library</h2>
+        <span id="book-count" role="status"></span>
+        <div id="sort" class="chips" role="group" aria-label="Sort and filter">
+          <button class="chip" data-library-view="recent" aria-pressed="true">Recent</button>
+          <button class="chip" data-library-view="title" aria-pressed="false">Title</button>
+          <button class="chip" data-library-view="author" aria-pressed="false">Author</button>
+          <button class="chip" data-library-view="unread" aria-pressed="false">Unread</button>
+          <button class="chip" data-library-view="finished" aria-pressed="false">Finished</button>
+        </div>
+      </div>
+      <p id="no-match" class="no-match" hidden></p>
       <ul id="book-grid" class="grid" aria-label="Books"></ul>
     </main>
   </section>

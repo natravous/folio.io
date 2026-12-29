@@ -21,7 +21,8 @@ const THEME_COLORS = { light: '#ffffff', sepia: '#f6efe1', grey: '#3a3b3f', dark
 
 let settings = loadSettings();
 let current = null; // { id, meta, book, reader, cumulative, tocFlat, bookmarks }
-let coverUrls = [];
+const coverUrls = new Map(); // book id -> object URL
+let openTocNext = false; // open the contents once the next book has loaded
 let saveTimer = null;
 let warnedNotPersistent = false;
 
@@ -112,94 +113,164 @@ function hueFor(text) {
   return h;
 }
 
-async function renderLibrary() {
-  for (const url of coverUrls) URL.revokeObjectURL(url);
-  coverUrls = [];
+// Library controls are desktop-only; phones always show every book.
+const wideLibrary = matchMedia('(min-width: 700px)');
+const FINISHED = 0.995; // shown as 100%
+let library = [];
+let libraryView = 'recent'; // recent | title | author (order), unread | finished (filter)
 
-  const books = await db.listBooks();
-  books.sort((a, b) => (b.lastOpened || b.addedAt) - (a.lastOpened || a.addedAt));
-  const grid = $('book-grid');
-  grid.replaceChildren();
-  $('empty-state').hidden = books.length > 0;
+const byText = (key) => (a, b) => {
+  if (!a[key] !== !b[key]) return a[key] ? -1 : 1; // unknown goes last
+  return (a[key] || '').localeCompare(b[key] || '', undefined, { numeric: true, sensitivity: 'base' });
+};
 
-  for (const meta of books) {
-    const li = document.createElement('li');
-    li.className = 'card';
+function coverUrl(meta) {
+  if (!coverUrls.has(meta.id)) coverUrls.set(meta.id, URL.createObjectURL(meta.cover));
+  return coverUrls.get(meta.id);
+}
 
-    const open = document.createElement('button');
-    open.className = 'card-open';
-    open.setAttribute('aria-label', `Open ${meta.title}`);
-    open.addEventListener('click', () => { location.hash = `#/book/${meta.id}`; });
-
-    const cover = document.createElement('div');
-    cover.className = 'cover';
-    if (meta.cover) {
-      const img = document.createElement('img');
-      const url = URL.createObjectURL(meta.cover);
-      coverUrls.push(url);
-      img.src = url;
-      img.alt = '';
-      img.loading = 'lazy';
-      cover.appendChild(img);
-    } else {
-      const hue = hueFor(meta.title);
-      const fb = document.createElement('div');
-      fb.className = 'cover-fallback';
-      fb.style.background = `linear-gradient(160deg, hsl(${hue} 45% 38%), hsl(${(hue + 40) % 360} 50% 22%))`;
-      const t = document.createElement('div');
-      t.className = 'cf-title';
-      t.textContent = meta.title;
-      const a = document.createElement('div');
-      a.className = 'cf-author';
-      a.textContent = meta.author;
-      fb.append(t, a);
-      cover.appendChild(fb);
-    }
-    open.appendChild(cover);
-
-    const info = document.createElement('div');
-    info.className = 'card-meta';
-    const title = document.createElement('div');
-    title.className = 'card-title';
-    title.textContent = meta.title;
-    const author = document.createElement('div');
-    author.className = 'card-author';
-    author.textContent = meta.author || 'Unknown author';
-    info.append(title, author);
-
-    const pct = Math.round((meta.progress || 0) * 100);
-    const progress = document.createElement('div');
-    progress.className = 'card-progress';
-    if (meta.lastOpened) {
-      const bar = document.createElement('div');
-      bar.className = 'bar';
-      const fill = document.createElement('span');
-      fill.style.width = `${pct}%`;
-      bar.appendChild(fill);
-      const label = document.createElement('span');
-      label.textContent = `${pct}%`;
-      progress.append(bar, label);
-    } else {
-      progress.textContent = 'New';
-    }
-    info.appendChild(progress);
-    open.appendChild(info);
-
-    const del = document.createElement('button');
-    del.className = 'card-delete';
-    del.title = 'Remove from library';
-    del.setAttribute('aria-label', `Remove ${meta.title}`);
-    del.innerHTML = '<svg class="icon"><use href="#i-trash"/></svg>';
-    del.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      if (!confirm(`Remove “${meta.title}” from this device?`)) return;
-      await db.deleteBook(meta.id);
-      renderLibrary();
-    });
-
-    li.append(open, del);
-    grid.appendChild(li);
+function makeCover(meta) {
+  const cover = document.createElement('div');
+  cover.className = 'cover';
+  if (meta.cover) {
+    const img = document.createElement('img');
+    img.src = coverUrl(meta);
+    img.alt = '';
+    cover.appendChild(img);
+  } else {
+    const hue = hueFor(meta.title);
+    const fb = document.createElement('div');
+    fb.className = 'cover-fallback';
+    fb.style.background = `linear-gradient(160deg, hsl(${hue} 45% 38%), hsl(${(hue + 40) % 360} 50% 22%))`;
+    const t = document.createElement('div');
+    t.className = 'cf-title';
+    t.textContent = meta.title;
+    const a = document.createElement('div');
+    a.className = 'cf-author';
+    a.textContent = meta.author;
+    fb.append(t, a);
+    cover.appendChild(fb);
   }
+  return cover;
+}
+
+function makeCard(meta) {
+  const li = document.createElement('li');
+  li.className = 'card';
+
+  const open = document.createElement('button');
+  open.className = 'card-open';
+  open.setAttribute('aria-label', `Open ${meta.title}`);
+  open.addEventListener('click', () => { location.hash = `#/book/${meta.id}`; });
+  open.appendChild(makeCover(meta));
+
+  const info = document.createElement('div');
+  info.className = 'card-meta';
+  const title = document.createElement('div');
+  title.className = 'card-title';
+  title.textContent = meta.title;
+  const author = document.createElement('div');
+  author.className = 'card-author';
+  author.textContent = meta.author || 'Unknown author';
+  info.append(title, author);
+
+  const pct = Math.round((meta.progress || 0) * 100);
+  const progress = document.createElement('div');
+  progress.className = 'card-progress';
+  if (meta.lastOpened) {
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const fill = document.createElement('span');
+    fill.style.width = `${pct}%`;
+    bar.appendChild(fill);
+    const label = document.createElement('span');
+    label.textContent = `${pct}%`;
+    progress.append(bar, label);
+  } else {
+    progress.textContent = 'New';
+  }
+  info.appendChild(progress);
+  open.appendChild(info);
+
+  const del = document.createElement('button');
+  del.className = 'card-delete';
+  del.title = 'Remove from library';
+  del.setAttribute('aria-label', `Remove ${meta.title}`);
+  del.innerHTML = '<svg class="icon"><use href="#i-trash"/></svg>';
+  del.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (!confirm(`Remove “${meta.title}” from this device?`)) return;
+    await db.deleteBook(meta.id);
+    renderLibrary();
+  });
+
+  li.append(open, del);
+  return li;
+}
+
+// "about 1 h 40 min left", from the book's length at a typical reading speed.
+function timeLeftText(meta) {
+  if (!meta.textLength) return '';
+  const minutes = ((1 - (meta.progress || 0)) * meta.textLength) / 1300; // ~230 words a minute
+  if (minutes < 5) return 'a few minutes left';
+  const total = Math.round(minutes / 5) * 5;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `about ${[h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ')} left`;
+}
+
+function renderContinue(searching) {
+  const meta = searching ? null : library
+    .filter((b) => b.lastOpened && (b.progress || 0) < FINISHED)
+    .sort((a, b) => b.lastOpened - a.lastOpened)[0];
+  $('continue').hidden = !meta;
+  if (!meta) return;
+  const pct = Math.round((meta.progress || 0) * 100);
+  $('continue-cover').replaceChildren(makeCover(meta));
+  $('continue-title').textContent = meta.title;
+  $('continue-author').textContent = meta.author || 'Unknown author';
+  const page = meta.page ? `page ${meta.page} of ${meta.pages}` : '';
+  $('continue-place').textContent = [meta.chapter, page].filter(Boolean).join(' — ');
+  $('continue-bar').style.width = `${pct}%`;
+  $('continue-left').textContent = [`${pct}%`, timeLeftText(meta)].filter(Boolean).join(' · ');
+  $('continue-resume').onclick = () => { location.hash = `#/book/${meta.id}`; };
+  $('continue-toc').onclick = () => { openTocNext = true; location.hash = `#/book/${meta.id}`; };
+}
+
+function renderBooks() {
+  const wide = wideLibrary.matches;
+  const view = wide ? libraryView : 'recent';
+  const query = wide ? $('search').value.trim().toLowerCase() : '';
+  for (const chip of document.querySelectorAll('[data-library-view]')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.libraryView === view));
+  }
+
+  const books = library
+    .filter((b) => `${b.title}\n${b.author || ''}`.toLowerCase().includes(query))
+    .filter((b) => view !== 'unread' || !b.lastOpened)
+    .filter((b) => view !== 'finished' || (b.progress || 0) >= FINISHED)
+    .sort((a, b) => (b.lastOpened || b.addedAt) - (a.lastOpened || a.addedAt));
+  if (view === 'title' || view === 'author') books.sort(byText(view));
+
+  const total = library.length;
+  const noun = total === 1 ? 'book' : 'books';
+  $('book-count').textContent = books.length === total ? `${total} ${noun}` : `${books.length} of ${total} ${noun}`;
+  $('book-grid').replaceChildren(...books.map(makeCard));
+  $('no-match').hidden = !total || books.length > 0;
+  $('no-match').textContent = query
+    ? `No books match “${$('search').value.trim()}”${view === 'unread' || view === 'finished' ? ` in ${view} books` : ''}.`
+    : (view === 'unread' ? 'No unread books.' : 'No finished books yet.');
+  renderContinue(!!query);
+}
+
+async function renderLibrary() {
+  library = await db.listBooks();
+  for (const url of coverUrls.values()) URL.revokeObjectURL(url);
+  coverUrls.clear();
+  $('empty-state').hidden = library.length > 0;
+  $('search-box').hidden = $('library-heading').hidden = !library.length;
+  if (!library.length) $('search').value = '';
+  renderBooks();
 }
 
 async function bookId(buffer, file) {
@@ -456,11 +527,23 @@ function onRelocate(loc) {
   $('btn-prev').disabled = $('foot-prev').disabled = !!loc.atStart;
   $('btn-next').disabled = $('foot-next').disabled = !!loc.atEnd;
 
-  const { id } = current;
+  const place = {
+    location: { index: loc.index, fraction: loc.fraction },
+    progress,
+    chapter: $('chapter-title').textContent,
+  };
+  if (loc.textLength) place.textLength = loc.textLength;
+  // While pages are still being counted, the saved number stays right only if
+  // the reader has not moved.
+  if (loc.bookPages) Object.assign(place, { page: loc.bookPage, pages: loc.bookPages });
+  else if (progress !== current.place.progress) Object.assign(place, { page: null, pages: null });
+  current.place = { ...current.place, ...place };
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    db.updateBook(id, { location: { index: loc.index, fraction: loc.fraction }, progress, lastOpened: Date.now() });
-  }, 400);
+  saveTimer = setTimeout(savePlace, 400);
+}
+
+function savePlace() {
+  if (current && current.place.location) db.updateBook(current.id, { ...current.place, lastOpened: Date.now() });
 }
 
 // Phones get a short "22 / 74" so the footer fits next to the page buttons.
@@ -475,6 +558,8 @@ function showError(err) {
 
 async function openBook(id) {
   closeBook();
+  const showContents = openTocNext;
+  openTocNext = false;
   showView('reader');
   $('viewer-loading').hidden = false;
   $('book-title').textContent = '';
@@ -490,7 +575,7 @@ async function openBook(id) {
 
     const cumulative = [];
     book.spine.reduce((sum, s, i) => { cumulative[i] = sum; return sum + s.size; }, 0);
-    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book), bookmarks: meta.bookmarks || [] };
+    current = { id, meta, book, cumulative, tocFlat: flattenToc(book.toc, book), bookmarks: meta.bookmarks || [], place: { progress: meta.progress } };
     document.title = `${meta.title} — Folio`;
     $('book-title').textContent = meta.title;
     renderToc();
@@ -503,6 +588,7 @@ async function openBook(id) {
     const start = meta.location || { index: Math.max(0, book.spine.findIndex((s) => s.linear)) };
     await current.reader.display(start);
     db.updateBook(id, { lastOpened: Date.now() });
+    if (showContents && current && current.id === id) openPanel('toc');
   } catch (err) {
     showError(err);
     location.hash = '';
@@ -516,12 +602,8 @@ function closeBook() {
   if (!current) return;
   clearTimeout(saveTimer);
   if (current.reader) {
-    const r = current.reader;
-    if (r.index >= 0) {
-      const progress = Number($('progress').value) / 1000;
-      db.updateBook(current.id, { location: { index: r.index, fraction: r.fraction }, progress, lastOpened: Date.now() });
-    }
-    r.destroy();
+    savePlace();
+    current.reader.destroy();
   }
   current.book.destroy();
   current = null;
@@ -718,6 +800,14 @@ function init() {
     e.target.value = '';
     if (ids.length === 1) location.hash = `#/book/${ids[0]}`;
   });
+  $('search').addEventListener('input', renderBooks);
+  $('sort').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-library-view]');
+    if (!chip) return;
+    libraryView = chip.dataset.libraryView;
+    renderBooks();
+  });
+  wideLibrary.addEventListener('change', renderBooks);
   $('btn-library').addEventListener('click', () => { location.hash = ''; });
   $('btn-toc').addEventListener('click', () => openPanel('toc'));
   $('btn-settings').addEventListener('click', () => openPanel('settings'));
@@ -735,11 +825,7 @@ function init() {
   $('progress').addEventListener('change', (e) => seek(Number(e.target.value) / 1000));
   document.addEventListener('keydown', onKey);
   window.addEventListener('hashchange', route);
-  window.addEventListener('pagehide', () => {
-    if (current && current.reader.index >= 0) {
-      db.updateBook(current.id, { location: { index: current.reader.index, fraction: current.reader.fraction } });
-    }
-  });
+  window.addEventListener('pagehide', savePlace);
 
   registerServiceWorker();
   route();
